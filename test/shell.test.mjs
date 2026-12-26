@@ -154,6 +154,18 @@ test('building the page again or moving the mouse does not scroll it back', asyn
   assert.match(await w.frame(), /Box 0\./);
 });
 
+test('a control that was in view stays in view when the page grows above it', async t => {
+  let extra = 0, w;
+  w = await world(t, undefined, {pages: [{id: 'p', title: 'P', render: (ui, p) => {
+    for (let i = 0; i < extra; i++) ui.input(p, {key: `x${i}`, label: 'New'});
+    for (let i = 0; i < 90; i++) ui.checkbox(p, {key: `c${i}`, label: `Box ${i}.`, onChange: () => { extra = 5; w.shell.refresh(); }});
+  }}]});
+  w.shell.ui.focusKey('c60');
+  await w.frame();
+  await w.key('space');
+  assert.match(await w.frame(), /Box 60\./);
+});
+
 test('badges and long messages are shown whole', async t => {
   const w = await world(t, {width: 70, height: 24});
   w.state.badge = 'err';

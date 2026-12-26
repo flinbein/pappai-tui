@@ -34,13 +34,16 @@ export class Ui {
   rebuild(build, focusKey) {
     const top = focusKey === undefined && !this.scroll?.isDestroyed ? this.scroll?.scrollTop : undefined;
     const old = this.focused(), key = focusKey ?? old?.key, cursor = key && old?.key === key ? old.el.cursorOffset : undefined;
+    const at = old && (old.frame ?? old.el), inView = top !== undefined && at && at.y + at.height > this.scroll.y && at.y < this.scroll.y + this.scroll.height;
     this.closeOverlay();
     this.ring = [];
     build();
     const found = key !== undefined && this.focusKey(key);
     if (found && cursor !== undefined) this.focused().el.cursorOffset = cursor;
     this.paintFocus();
-    if (top !== undefined) this.scroll?.scrollTo(top); else this.reveal();
+    // The page stays where it was, unless that takes the focused control out of sight.
+    if (top !== undefined) this.scroll?.scrollTo(top);
+    if (top === undefined || inView) this.reveal();
     return found;
   }
 
