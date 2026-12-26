@@ -20,7 +20,7 @@ export async function testScreen({width = 120, height = 36} = {}) {
     if (!found[nth]) throw new Error(`There is no "${text}" on the screen:\n${shown}`);
     return found[nth];
   };
-  const names = {enter: 'RETURN', tab: 'TAB', escape: 'ESCAPE', backspace: 'BACKSPACE', up: 'ARROW_UP', down: 'ARROW_DOWN', left: 'ARROW_LEFT', right: 'ARROW_RIGHT', space: ' '};
+  const names = {enter: 'RETURN', tab: 'TAB', escape: 'ESCAPE', backspace: 'BACKSPACE', up: 'ARROW_UP', down: 'ARROW_DOWN', left: 'ARROW_LEFT', right: 'ARROW_RIGHT', space: ' ', home: 'HOME', end: 'END', delete: 'DELETE'};
   return {
     renderer: t.renderer, frame, at,
     click: async (text, dx = 0, dy = 0) => { const p = await at(text); await t.mockMouse.click(p.x + dx, p.y + dy); return frame(); },
