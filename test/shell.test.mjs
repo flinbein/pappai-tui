@@ -178,3 +178,44 @@ test('badges and long messages are shown whole', async t => {
   assert.equal(await work, 7);
   assert.doesNotMatch(await w.frame(), /Testing…/);
 });
+
+for (const [what, act] of [['a click', w => w.click('Other', 5, 2)], ['a paste', w => w.paste('z')], ['another page', w => w.click('Second')]])
+  test(`${what} calls the quitting off`, async t => {
+    const w = await world(t);
+    await w.type('x');
+    await w.key('c', ctrl);
+    await act(w);
+    assert.doesNotMatch(await w.frame(), /again to quit/);
+    await w.key('c', ctrl);
+    assert.deepEqual(w.log, []);
+    assert.match(await w.frame(), /again to quit/);
+  });
+
+test('Ctrl works in another layout: the terminal names the key by its place', async t => {
+  const w = await world(t);
+  await w.type('x');
+  const press = async code => { w.renderer.stdin.emit('data', Buffer.from(`\x1b[${code};5u`)); await w.frame(); };
+  await press('1099::115');
+  assert.deepEqual(w.log, ['save']);
+  await press('1089::99');
+  assert.deepEqual(w.log, ['save', 'exit']);
+});
+
+test('the form stays held when a question of a save is answered', async t => {
+  let release;
+  const w = await world(t, undefined, {onSave: async () => { await w.shell.ask('Really?', [{label: 'Yes', value: 1}]); await new Promise(r => { release = r; }); }});
+  await w.type('x'); await w.key('s', ctrl); await w.key('enter');
+  await w.click('Name', 5, 2); await w.type('lost');
+  assert.equal(w.state.name, 'x');
+  release(); await w.frame(); await w.type('y');
+  assert.equal(w.state.name, 'xy');
+});
+
+test('a resize with an open list keeps the focus on its field', async t => {
+  const w = await world(t, undefined, {pages: [{id: 'p', title: 'P', render: (ui, p) => { ui.input(p, {key: 'a', label: 'A'}); ui.dropdown(p, {key: 'd', label: 'D', value: 1, options: [{name: 'One', value: 1}]}); }}]});
+  assert.equal(w.shell.page, 'p');
+  await w.click('One');
+  assert.ok(w.shell.ui.overlay);
+  await w.resize(80, 30);
+  assert.equal(w.shell.ui.focused().key, 'd');
+});

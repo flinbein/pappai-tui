@@ -2,7 +2,7 @@
 // narrow), a scrolling page, and a footer with messages, Discard and Save. The screen is built again on navigation and
 // resize, so a page keeps what was typed in its own state and gives it back as the `value` of its fields.
 import { TextAttributes } from '@opentui/core';
-import { Ui, theme } from './ui.mjs';
+import { Ui, isCtrl, theme } from './ui.mjs';
 
 const WIDE = 100, MIN = {width: 50, height: 16};
 const QUIT = 'Unsaved changes. Press Ctrl+C again to quit.';
@@ -23,11 +23,14 @@ export function openShell(renderer, {title, pages, isDirty, onSave, onDiscard, o
   const ui = new Ui(renderer);
   let page = pages[0], message = {text: '', kind: 'ok'}, quitting = false, saving = false, question = null, lastKey;
   let paintStatus = () => {}, paintMessage = () => {};
-  ui.onEdit = () => paintStatus();
+  ui.onEdit = () => { stay(); paintStatus(); };
+  // Anything that is done after the first Ctrl+C calls the quitting off.
+  const stay = () => { if (quitting) note(''); };
 
   function render(focusKey) {
     // The small window has no controls: remember where the focus was.
-    lastKey = focusKey ?? ui.focused()?.key ?? lastKey;
+    const anchor = ui.overlay?.anchor;
+    lastKey = focusKey ?? ui.focused()?.key ?? (anchor && ui.ring.find(e => e.el === anchor)?.key) ?? lastKey;
     const small = renderer.width < MIN.width || renderer.height < MIN.height;
     const found = ui.rebuild(() => { ui.clear(renderer.root); if (small) buildSmall(); else build(); }, focusKey ?? (ui.focused() ? undefined : lastKey));
     if (!small && !found) (ui.ring.find(e => !/^(nav|shell):/.test(e.key)) ?? ui.ring[0]).el.focus();
@@ -77,6 +80,7 @@ export function openShell(renderer, {title, pages, isDirty, onSave, onDiscard, o
     paintMessage();
     ui.button(footer, {key: 'shell:discard', label: 'Discard', onPress: () => { onDiscard(); ui.errors.clear(); note('Changes discarded.', 'warn'); render(); }});
     ui.button(footer, {key: 'shell:save', label: 'Save  ^S', kind: 'primary', onPress: save});
+    ui.tail = 2;
   }
 
   function navItem(parent, p, vertical) {
@@ -92,17 +96,18 @@ export function openShell(renderer, {title, pages, isDirty, onSave, onDiscard, o
   }
 
   function go(id, focusKey) {
+    stay();
     const next = pages.find(p => p.id === id);
     if (next !== page) { page = next; focusKey ??= ''; }
     render(focusKey);
   }
 
-  function note(text, kind = 'ok') { message = {text, kind}; paintMessage(); }
+  function note(text, kind = 'ok') { quitting = false; message = {text, kind}; paintMessage(); }
 
   /** Shows a text in the footer until the promise settles, and returns the promise. */
   async function busy(text, promise) {
     const mine = {text, kind: 'info'};
-    message = mine; paintMessage();
+    note(text, 'info'); message = mine;
     try { return await promise; } finally { if (message === mine) note(''); }
   }
 
@@ -136,8 +141,9 @@ export function openShell(renderer, {title, pages, isDirty, onSave, onDiscard, o
 
   function openQuestion() {
     const q = question, back = ui.focused()?.el ?? null;
+    lastKey = ui.focused()?.key ?? lastKey;
     ui.closeOverlay();
-    const answer = value => { question = null; ui.closeOverlay(back); q.resolve(value); };
+    const answer = value => { question = null; ui.closeOverlay(back); if (saving) lock(); q.resolve(value); };
     const els = ui.modalLayer(true), width = Math.min(64, renderer.width - 4);
     const layer = ui.box(renderer.root, {position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', zIndex: 100, alignItems: 'center', justifyContent: 'center'});
     layer.onMouseDown = e => { e.preventDefault(); answer(null); };
@@ -166,17 +172,19 @@ export function openShell(renderer, {title, pages, isDirty, onSave, onDiscard, o
   }
 
   renderer.keyInput.prependListener('keypress', key => {
-    if (key.ctrl && key.name === 'c') {
+    if (isCtrl(key, 'c')) {
       key.preventDefault();
-      if (quitting || !isDirty()) onExit(); else { quitting = true; note(QUIT, 'warn'); }
+      if (quitting || !isDirty()) onExit(); else { note(QUIT, 'warn'); quitting = true; }
       return;
     }
-    if (quitting) { quitting = false; note(''); }
+    stay();
     if (ui.overlay) return;
-    if (key.ctrl && key.name === 's') { key.preventDefault(); save(); }
+    if (isCtrl(key, 's')) { key.preventDefault(); save(); }
     else if (key.name === 'escape') { key.preventDefault(); ui.focusKey(`nav:${page.id}`); }
   });
+  renderer.keyInput.prependListener('paste', stay);
+  renderer.on('focused_renderable', stay);
   renderer.on('resize', () => render());
   render();
-  return {ui, go, refresh: render, note, busy, ask};
+  return {ui, go, refresh: render, note, busy, ask, /** the id of the page that is open */ get page() { return page.id; }};
 }

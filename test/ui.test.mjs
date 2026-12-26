@@ -127,3 +127,28 @@ test('fields stand close in a column and share the width in a row', async t => {
   assert.equal(c.y, b.y);
   assert.ok(c.x > 50);
 });
+
+test('a pasted secret keeps its lines, the way a terminal sends them', async t => {
+  let value;
+  const s = await screen(t, sizes[0], (ui, p) => ui.secret(p, {key: 's', onInput: v => { value = v; }}));
+  s.ui.focusKey('s');
+  await s.paste('BEGIN\rabc\r\ndef\r');
+  assert.equal(value, 'BEGIN\nabc\ndef');
+});
+
+test('a long value is not cut', async t => {
+  let value;
+  const s = await screen(t, sizes[0], (ui, p) => ui.input(p, {key: 'a', onInput: v => { value = v; }}));
+  s.ui.focusKey('a');
+  await s.paste('v'.repeat(30_000));
+  assert.equal(value.length, 30_000);
+});
+
+test('controls that come later go before the last ones of the screen', async t => {
+  const s = await screen(t, sizes[0], (ui, p) => { ui.input(p, {key: 'a'}); ui.button(p, {key: 'end', label: 'End'}); ui.tail = 1; });
+  const late = s.ui.box(s.page);
+  s.ui.button(late, {key: 'late', label: 'Late'});
+  assert.deepEqual(s.ui.ring.map(e => e.key), ['a', 'late', 'end']);
+  s.ui.clear(late);
+  assert.deepEqual(s.ui.ring.map(e => e.key), ['a', 'end']);
+});

@@ -6,12 +6,16 @@ import { theme } from './theme.mjs';
 
 export { theme };
 const DOTS = 24;
+const LONGEST = 1_000_000; // OpenTUI cuts an input at 1000 characters by default
+/** Whether this is Ctrl with a letter, in any layout: some terminals name the key by its place (baseCode). */
+export const isCtrl = (key, letter) => key.ctrl && (key.name === letter || key.baseCode === letter.charCodeAt(0));
 const CONTROL = /[\0-\x1f\x7f]/;
 
 export class Ui {
   constructor(renderer) {
     this.r = renderer;
     this.ring = [];          // [{el, frame, activate?, key, note?, hint?}]
+    this.tail = 0;           // how many controls at the end stay last when a page adds more
     this.errors = new Map(); // key => message
     this.rows = new WeakSet(); // in a row, fields share the width
     this.scroll = null;      // the page ScrollBox to keep the focus visible
@@ -37,6 +41,7 @@ export class Ui {
     const at = old && (old.frame ?? old.el), inView = top !== undefined && at && at.y + at.height > this.scroll.y && at.y < this.scroll.y + this.scroll.height;
     this.closeOverlay();
     this.ring = [];
+    this.tail = 0;
     build();
     const found = key !== undefined && this.focusKey(key);
     if (found && cursor !== undefined) this.focused().el.cursorOffset = cursor;
@@ -50,12 +55,12 @@ export class Ui {
   // ---- tree helpers
   box(parent, opts = {}) { const el = new BoxRenderable(this.r, {backgroundColor: 'transparent', ...opts}); parent.add(el); return el; }
   text(parent, content, opts = {}) { const el = new TextRenderable(this.r, {content, fg: theme.text, flexShrink: 0, ...opts}); parent.add(el); return el; }
-  clear(parent) { for (const c of [...parent.getChildren()]) { parent.remove(c); c.destroyRecursively(); } }
+  clear(parent) { for (const c of [...parent.getChildren()]) { parent.remove(c); c.destroyRecursively(); } this.ring = this.ring.filter(e => !e.el.isDestroyed); }
 
   // ---- focus ring
   register(el, frame, activate, key, {note, hint} = {}) {
     const e = {el, frame, activate, key, note, hint};
-    this.ring.push(e);
+    this.ring.splice(this.ring.length - this.tail, 0, e);
     if (note) this.paintNote(e);
     return e;
   }
@@ -118,7 +123,7 @@ export class Ui {
   input(parent, {key, label, value, placeholder, hint, onInput, width, grow, minWidth}) {
     const group = this.group(parent, {label, hint, width, grow, minWidth});
     const frame = this.box(group.slot, {border: true, borderStyle: 'rounded', borderColor: theme.border, height: 3, paddingX: 1, backgroundColor: theme.panel});
-    const el = new InputRenderable(this.r, {value: value ?? '', placeholder, flexGrow: 1, backgroundColor: theme.panel, focusedBackgroundColor: theme.panel,
+    const el = new InputRenderable(this.r, {maxLength: LONGEST, value: value ?? '', placeholder, flexGrow: 1, backgroundColor: theme.panel, focusedBackgroundColor: theme.panel,
       textColor: theme.text, focusedTextColor: theme.text, placeholderColor: theme.faint, cursorColor: theme.accent});
     frame.add(el);
     el.on(InputRenderableEvents.INPUT, v => this.edit(key, () => onInput?.(v)));
@@ -158,14 +163,14 @@ export class Ui {
     const change = v => { value = v; entry.paint(true); this.edit(key, () => onInput?.(value)); };
     frame.onKeyDown = e => {
       if (e.name === 'backspace') change([...value].slice(0, -1).join(''));
-      else if (e.ctrl && e.name === 'u') change('');
+      else if (isCtrl(e, 'u')) change('');
       else if (e.ctrl || e.meta || e.super || e.hyper) return;
       else if (e.name === 'space') change(value + ' ');
       else if (e.sequence && !CONTROL.test(e.sequence)) change(value + e.sequence);
       else return;
       e.preventDefault();
     };
-    frame.onPaste = e => { e.preventDefault(); const text = decodePasteBytes(e.bytes).trim(); if (text) change(value + text); };
+    frame.onPaste = e => { e.preventDefault(); const text = decodePasteBytes(e.bytes).replace(/\r\n?/g, '\n').trim(); if (text) change(value + text); };
     entry.paint(false);
     this.hoverable(entry);
     frame.onMouseDown = e => { e.preventDefault(); frame.focus(); };

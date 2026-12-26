@@ -53,7 +53,7 @@ A page builds its controls with `Ui`. Every control has a `key`, unique on the s
 
 `openShell(renderer, {title, pages, isDirty, onSave, onDiscard, onExit})` draws the header, the navigation, the page and the footer. The screen is built again when the page or the window size changes, so keep what was typed in your own state and pass it back as `value`.
 
-It returns `ui`, `go(pageId, key?)`, `refresh(key?)`, `note(text, kind?)`, `busy(text, promise)` and `ask(text, [{label, value, kind?}])`, which resolves to the chosen value, or `null` after Esc.
+It returns `ui`, `page` (the id of the open page), `go(pageId, key?)`, `refresh(key?)`, `note(text, kind?)`, `busy(text, promise)` and `ask(text, [{label, value, kind?}])`, which resolves to the chosen value, or `null` after Esc.
 
 Keys: Tab and Shift+Tab move, Enter and Space open or toggle, Esc closes, Ctrl+S saves, Ctrl+C quits and asks for a second press when there are unsaved changes.
 
