@@ -15,8 +15,9 @@ export class Ui {
     this.errors = new Map(); // key => message
     this.rows = new WeakSet(); // in a row, fields share the width
     this.scroll = null;      // the page ScrollBox to keep the focus visible
-    this.overlay = null;
-    renderer.on('focused_renderable', () => this.paintFocus());
+    this.overlay = null;     // {els, anchor, onKey(key), dismiss?()}
+    this.onEdit = null;      // called after every change of a value
+    renderer.on('focused_renderable', () => { this.paintFocus(); this.reveal(); });
     renderer.keyInput.prependListener('keypress', key => { if (!key.defaultPrevented && this.onKey(key)) key.preventDefault(); });
   }
 
@@ -31,6 +32,7 @@ export class Ui {
 
   /** Builds the controls anew with `build` and gives the focus and the text cursor back, or the focus to `focusKey`. */
   rebuild(build, focusKey) {
+    const top = focusKey === undefined && !this.scroll?.isDestroyed ? this.scroll?.scrollTop : undefined;
     const old = this.focused(), key = focusKey ?? old?.key, cursor = key && old?.key === key ? old.el.cursorOffset : undefined;
     this.closeOverlay();
     this.ring = [];
@@ -38,6 +40,7 @@ export class Ui {
     const found = key !== undefined && this.focusKey(key);
     if (found && cursor !== undefined) this.focused().el.cursorOffset = cursor;
     this.paintFocus();
+    if (top !== undefined) this.scroll?.scrollTo(top); else this.reveal();
     return found;
   }
 
@@ -58,8 +61,9 @@ export class Ui {
   setError(key, message) {
     if (message) this.errors.set(key, message); else if (!this.errors.delete(key)) return;
     const e = this.ring.find(e => e.key === key);
-    if (e?.note) { this.paintNote(e); this.paintFocus(); }
+    if (e?.note) { this.paintNote(e); this.paintFocus(); if (e === this.focused()) this.reveal(); }
   }
+  edit(key, change) { this.setError(key, null); change(); this.onEdit?.(); }
   paintNote(e) {
     const error = this.errors.get(e.key), text = error ?? e.hint;
     e.note.content = text ?? '';
@@ -83,6 +87,10 @@ export class Ui {
       if (e.frame.border) e.frame.borderColor = error ? (on ? theme.errFocus : theme.err) : on ? theme.focus : e.hover ? theme.borderHover : theme.border;
       if (e.paint) e.paint(on);
     }
+  }
+  /** Scrolls the page to the focused control, with its error. */
+  reveal() {
+    const f = this.focused();
     if (f && this.scroll && !this.scroll.isDestroyed && isInside(f.frame ?? f.el, this.scroll)) {
       this.scroll.scrollChildIntoView(f.frame ?? f.el, {inset: 1});
     }
@@ -110,7 +118,7 @@ export class Ui {
     const el = new InputRenderable(this.r, {value: value ?? '', placeholder, flexGrow: 1, backgroundColor: theme.panel, focusedBackgroundColor: theme.panel,
       textColor: theme.text, focusedTextColor: theme.text, placeholderColor: theme.faint, cursorColor: theme.accent});
     frame.add(el);
-    el.on(InputRenderableEvents.INPUT, v => { this.setError(key, null); onInput?.(v); });
+    el.on(InputRenderableEvents.INPUT, v => this.edit(key, () => onInput?.(v)));
     const entry = this.register(el, frame, null, key, group);
     this.hoverable(entry);
     frame.onMouseDown = e => { e.preventDefault(); el.focus(); };
@@ -123,7 +131,7 @@ export class Ui {
     let ready = false;
     const el = new TextareaRenderable(this.r, {initialValue: value ?? '', placeholder, flexGrow: 1, wrapMode: 'word', backgroundColor: theme.panel,
       focusedBackgroundColor: theme.panel, textColor: theme.text, focusedTextColor: theme.text, placeholderColor: theme.faint, cursorColor: theme.accent,
-      onContentChange: () => { if (!ready) return; this.setError(key, null); onInput?.(el.plainText); }});
+      onContentChange: () => { if (ready) this.edit(key, () => onInput?.(el.plainText)); }});
     frame.add(el);
     ready = true;
     const entry = this.register(el, frame, null, key, group);
@@ -144,7 +152,7 @@ export class Ui {
       shown.content = n ? '•'.repeat(Math.min(n, DOTS)) + caret + (n > DOTS ? ` ${n} characters` : '') : caret + (set ? '•••••• set, type to replace' : 'Type or paste');
       shown.fg = n ? theme.text : theme.faint;
     };
-    const change = v => { value = v; this.setError(key, null); entry.paint(true); onInput?.(value); };
+    const change = v => { value = v; entry.paint(true); this.edit(key, () => onInput?.(value)); };
     frame.onKeyDown = e => {
       if (e.name === 'backspace') change([...value].slice(0, -1).join(''));
       else if (e.ctrl && e.name === 'u') change('');
@@ -170,7 +178,7 @@ export class Ui {
     this.text(frame, '▾', {fg: theme.dim});
     const paintValue = v => { const o = options.find(o => o.value === v); shown.content = o ? o.name : placeholder; shown.fg = o ? theme.text : theme.faint; };
     paintValue(value);
-    const entry = this.register(frame, frame, () => this.openList(frame, options, value, v => { value = v; paintValue(v); this.setError(key, null); onChange?.(v); }), key, group);
+    const entry = this.register(frame, frame, () => this.openList(frame, options, value, v => { value = v; paintValue(v); this.edit(key, () => onChange?.(v)); }), key, group);
     this.hoverable(entry);
     frame.onMouseDown = e => { e.preventDefault(); e.stopPropagation(); frame.focus(); entry.activate(); };
     return {frame};
@@ -221,7 +229,7 @@ export class Ui {
   modalLayer(dim = false) {
     const backdrop = this.box(this.r.root, {position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', zIndex: 90, shouldFill: dim,
       backgroundColor: dim ? '#00000099' : 'transparent'});
-    backdrop.onMouseDown = e => { e.preventDefault(); this.closeOverlay(this.overlay?.anchor); };
+    backdrop.onMouseDown = e => { e.preventDefault(); if (this.overlay?.dismiss) this.overlay.dismiss(); else this.closeOverlay(this.overlay?.anchor); };
     return [backdrop];
   }
 
@@ -240,7 +248,7 @@ export class Ui {
     const mark = this.text(frame, '', {});
     const t = this.text(frame, ' ' + label, {});
     const paint = on => { mark.content = value ? '[✓]' : '[ ]'; mark.fg = value ? theme.ok : theme.dim; frame.backgroundColor = on ? theme.selected : 'transparent'; t.fg = theme.text; };
-    const entry = this.register(frame, frame, () => { value = !value; onChange?.(value); paint(true); }, key);
+    const entry = this.register(frame, frame, () => { value = !value; paint(true); this.edit(key, () => onChange?.(value)); }, key);
     entry.paint = paint; paint(false);
     frame.onMouseDown = e => { e.preventDefault(); e.stopPropagation(); frame.focus(); entry.activate(); };
     if (hint) this.text(row, '    ' + hint, {fg: theme.faint, wrapMode: 'word'});

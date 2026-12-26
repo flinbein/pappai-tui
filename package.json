@@ -11,7 +11,8 @@
   "exports": {
     "./screen": "./src/screen.mjs",
     "./ui": "./src/ui.mjs",
-    "./shell": "./src/shell.mjs"
+    "./shell": "./src/shell.mjs",
+    "./testing": "./src/testing.mjs"
   },
   "files": ["src/"],
   "publishConfig": {"access": "public"},

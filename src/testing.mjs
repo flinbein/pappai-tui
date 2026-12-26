@@ -7,7 +7,7 @@ import { createTestRenderer } from '@opentui/core/testing';
  * moved by dx and dy; `key(name, modifiers)` presses a key; `type` and `paste` enter text; `color(text)` is its color.
  */
 export async function testScreen({width = 120, height = 36} = {}) {
-  const t = await createTestRenderer({width, height});
+  const t = await createTestRenderer({width, height, exitOnCtrlC: false});
   const frame = async () => {
     await t.renderOnce();
     await new Promise(r => setTimeout(r, 5));

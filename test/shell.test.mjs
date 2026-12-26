@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { openShell } from '../src/shell.mjs';
+import { testScreen } from '../src/testing.mjs';
+
+async function world(t, size, extra = {}) {
+  const s = await testScreen(size);
+  t.after(() => s.close());
+  const log = [], state = {name: '', badge: null};
+  let saved = '';
+  const shell = openShell(s.renderer, {
+    title: ['Thing', 'setup'],
+    pages: [
+      {id: 'one', title: 'First', hint: 'About the first', render: (ui, p) => { ui.input(p, {key: 'name', label: 'Name', value: state.name, onInput: v => { state.name = v; }}); ui.input(p, {key: 'other', label: 'Other'}); }},
+      {id: 'two', title: 'Second', hint: 'About the second', badge: () => state.badge, render: (ui, p, {wide}) => { ui.text(p, wide ? 'wide page' : 'narrow page'); for (let i = 0; i < 40; i++) ui.checkbox(p, {key: `c${i}`, label: `Box ${i}.`}); }},
+    ],
+    isDirty: () => state.name !== saved,
+    onSave: async () => { log.push('save'); saved = state.name; },
+    onDiscard: () => { log.push('discard'); state.name = saved; },
+    onExit: () => log.push('exit'),
+    ...extra,
+  });
+  await s.frame();
+  return {...s, shell, log, state};
+}
+const ctrl = {ctrl: true};
+
+test('the navigation is a sidebar when wide and tabs when narrow; a resize keeps the page, the focus and the text', async t => {
+  const w = await world(t);
+  let f = await w.frame();
+  assert.match(f, /Thing {2}› {2}setup.*✓ saved/);
+  assert.notEqual((await w.at('First')).y, (await w.at('Second')).y);
+  assert.equal(w.shell.ui.focused().key, 'name');
+  await w.type('hello');
+  f = await w.resize(70, 24);
+  assert.equal((await w.at('First')).y, (await w.at('Second')).y);
+  assert.match(f, /hello/);
+  assert.match(f, /● unsaved/);
+  assert.equal(w.shell.ui.focused().key, 'name');
+  await w.type('!');
+  assert.equal(w.state.name, 'hello!');
+  await w.click('Second');
+  assert.match(await w.frame(), /narrow page/);
+  assert.match(await w.resize(120, 36), /wide page/);
+  w.shell.go('one', 'other');
+  await w.frame();
+  assert.equal(w.shell.ui.focused().key, 'other');
+});
+
+test('Ctrl+S saves once while a save is running, and tells why it failed', async t => {
+  let release, calls = 0;
+  const w = await world(t, undefined, {onSave: () => { calls++; return new Promise((_, no) => { release = no; }); }});
+  await w.type('x');
+  await w.key('s', ctrl); await w.key('s', ctrl);
+  await w.click('Save  ^S');
+  assert.equal(calls, 1);
+  release(new Error('The server is away'));
+  assert.match(await w.frame(), /The server is away/);
+  await w.key('s', ctrl);
+  assert.equal(calls, 2);
+});
+
+test('Discard gives the saved text back', async t => {
+  const w = await world(t);
+  await w.type('abc');
+  await w.click('Discard');
+  assert.deepEqual(w.log, ['discard']);
+  assert.match(await w.frame(), /✓ saved/);
+  assert.doesNotMatch(await w.frame(), /abc/);
+});
+
+test('Ctrl+C leaves at once when everything is saved', async t => {
+  const w = await world(t);
+  await w.key('c', ctrl);
+  assert.deepEqual(w.log, ['exit']);
+});
+
+test('Ctrl+C asks for a second one when there are changes, and any other key calls it off', async t => {
+  const w = await world(t);
+  await w.type('x');
+  assert.match(await w.key('c', ctrl), /Unsaved changes\. Press Ctrl\+C again to quit\./);
+  assert.doesNotMatch(await w.type('y'), /Unsaved changes/);
+  await w.key('c', ctrl);
+  assert.deepEqual(w.log, []);
+  await w.key('c', ctrl);
+  assert.deepEqual(w.log, ['exit']);
+});
+
+test('a question is answered with a button, the keys or Esc, and outlives a resize', async t => {
+  const w = await world(t);
+  const options = [{label: 'Load theirs', value: 'load'}, {label: 'Overwrite', value: 'over', kind: 'danger'}];
+  let answer = w.shell.ask('Changed elsewhere.', options);
+  assert.match(await w.frame(), /Changed elsewhere\./);
+  await w.click('Overwrite');
+  assert.equal(await answer, 'over');
+  assert.equal(w.shell.ui.focused().key, 'name');
+  answer = w.shell.ask('Changed elsewhere.', options);
+  await w.key('tab');
+  assert.match(await w.resize(70, 24), /Changed elsewhere\./);
+  await w.type('q');
+  await w.key('enter');
+  assert.equal(await answer, 'over');
+  answer = w.shell.ask('Changed elsewhere.', options);
+  assert.doesNotMatch(await w.key('escape'), /Changed elsewhere/);
+  assert.equal(await answer, null);
+  assert.equal(w.state.name, '');
+});
+
+test('a window that is too small says so and gives the form back', async t => {
+  const w = await world(t);
+  await w.type('kept');
+  let f = await w.resize(40, 10);
+  assert.match(f, /The window is too small/);
+  assert.doesNotMatch(f, /Name/);
+  f = await w.resize(120, 36);
+  assert.match(f, /kept/);
+  assert.equal(w.shell.ui.focused().key, 'name');
+});
+
+test('building the page again or moving the mouse does not scroll it back', async t => {
+  const w = await world(t);
+  w.shell.go('two', 'c0');
+  await w.frame();
+  w.shell.ui.scroll.scrollTo(20);
+  assert.match(await w.frame(), /Box 30\./);
+  const p = await w.at('Box 30.');
+  w.shell.ui.paintFocus();
+  assert.deepEqual(await w.at('Box 30.'), p);
+  w.shell.refresh();
+  assert.deepEqual(await w.at('Box 30.'), p);
+  w.shell.refresh('c0');
+  assert.match(await w.frame(), /Box 0\./);
+});
+
+test('badges and long messages are shown whole', async t => {
+  const w = await world(t, {width: 70, height: 24});
+  w.state.badge = 'err';
+  w.shell.refresh();
+  assert.match(await w.frame(), /Second ●/);
+  w.shell.note('A long message about what the server said that does not fit into one line END', 'err');
+  assert.match(await w.frame(), /END/);
+  const work = w.shell.busy('Testing…', new Promise(r => setTimeout(r, 30, 7)));
+  assert.match(await w.frame(), /Testing…/);
+  assert.equal(await work, 7);
+  assert.doesNotMatch(await w.frame(), /Testing…/);
+});
