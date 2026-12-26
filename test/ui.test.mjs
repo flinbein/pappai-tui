@@ -158,6 +158,16 @@ test('a disabled checkbox shows its value and takes no focus, click or key', asy
   assert.equal(s.ui.focused().key, 'c');
 });
 
+test('PgDn and PgUp scroll a page that has nothing to focus', async t => {
+  const s = await screen(t, sizes[1], (ui, p) => { ui.input(p, {key: 'x'}); for (let i = 0; i < 60; i++) ui.checkbox(p, {key: `t${i}`, label: `tool_${i} `, value: true, disabled: true}); });
+  s.ui.focusKey('x');
+  assert.match(await s.frame(), /tool_0 /);
+  const f = await s.key('pagedown');
+  assert.doesNotMatch(f, /tool_0 /); assert.match(f, /tool_22 /);
+  assert.match(await s.key('pageup'), /tool_0 /);
+  assert.equal(s.ui.focused().key, 'x');
+});
+
 test('fields stand close in a column and share the width in a row', async t => {
   const s = await screen(t, sizes[0], (ui, p) => { ui.input(p, {key: 'a', label: 'First'}); const r = ui.row(p); ui.input(r, {key: 'b', label: 'Second'}); ui.input(r, {key: 'c', label: 'Third'}); });
   const [a, b, c] = await Promise.all(['First', 'Second', 'Third'].map(x => s.at(x)));

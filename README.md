@@ -56,7 +56,7 @@ A page builds its controls with `Ui`. Every control has a `key`, unique on the s
 
 It returns `ui`, `page` (the id of the open page), `go(pageId, key?)`, `refresh(key?)`, `note(text, kind?)`, `busy(text, promise)` and `ask(text, [{label, value, kind?}])`, which resolves to the chosen value, or `null` after Esc.
 
-Keys: Tab and Shift+Tab move, Enter and Space open or toggle, Esc closes, Ctrl+S saves, Ctrl+C quits and asks for a second press when there are unsaved changes.
+Keys: Tab and Shift+Tab move, PgUp and PgDn scroll, Enter and Space open or toggle, Esc closes, Ctrl+S saves, Ctrl+C quits and asks for a second press when there are unsaved changes.
 
 ## `testing`
 

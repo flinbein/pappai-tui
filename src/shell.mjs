@@ -69,7 +69,7 @@ export function openShell(renderer, {title, pages, isDirty, onSave, onDiscard, o
     const footer = ui.box(root, {height: 3, flexDirection: 'row', paddingX: 1, backgroundColor: theme.panel2, flexShrink: 0, alignItems: 'center', columnGap: 1});
     const help = ui.box(footer, {flexDirection: 'column', flexGrow: 1, flexShrink: 1, flexBasis: 0, maxHeight: 3, overflow: 'hidden'});
     const line = ui.text(help, '', {wrapMode: 'word'});
-    const keys = ui.text(help, wide ? 'Tab / Shift+Tab move · Enter open · Space toggle · Ctrl+S save · Ctrl+C quit' : 'Tab move · Ctrl+S save', {fg: theme.faint, wrapMode: 'none'});
+    const keys = ui.text(help, wide ? 'Tab move · PgUp/PgDn scroll · Enter open · Space toggle · Ctrl+S save · Ctrl+C quit' : 'Tab move · Ctrl+S save', {fg: theme.faint, wrapMode: 'none'});
     paintMessage = () => {
       line.content = message.text;
       line.fg = colors[message.kind];

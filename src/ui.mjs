@@ -30,6 +30,8 @@ export class Ui {
   onKey(key) {
     if (this.overlay) return this.overlay.onKey(key);
     if (key.name === 'tab') { this.move(key.shift ? -1 : 1); return true; }
+    const page = {pageup: -1, pagedown: 1}[key.name];
+    if (page && this.scroll && !this.scroll.isDestroyed) { this.scroll.scrollBy(page * Math.max(1, this.scroll.height - 2)); return true; }
     const f = this.focused();
     if (f?.activate && (key.name === 'return' || key.name === 'space')) { f.activate(); return true; }
     return false;
