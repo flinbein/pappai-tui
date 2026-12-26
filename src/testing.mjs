@@ -24,6 +24,8 @@ export async function testScreen({width = 120, height = 36} = {}) {
   return {
     renderer: t.renderer, frame, at,
     click: async (text, dx = 0, dy = 0) => { const p = await at(text); await t.mockMouse.click(p.x + dx, p.y + dy); return frame(); },
+    /** Turns the wheel over a text: 'up' or 'down'. */
+    wheel: async (text, direction = 'down', times = 1) => { const p = await at(text); for (let i = 0; i < times; i++) await t.mockMouse.scroll(p.x, p.y, direction); return frame(); },
     // A lone Esc is told from the start of a sequence by a short silence.
     key: async (name, modifiers) => { t.mockInput.pressKey(names[name] ?? name, modifiers); if (name === 'escape') await new Promise(r => setTimeout(r, 60)); return frame(); },
     type: async text => { await t.mockInput.typeText(text); return frame(); },

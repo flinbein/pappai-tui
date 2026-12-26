@@ -250,11 +250,13 @@ export class Ui {
     return true;
   }
 
-  checkbox(parent, {key, label, value, onChange, hint}) {
+  checkbox(parent, {key, label, detail, value, onChange, hint}) {
     const row = this.box(parent, {flexDirection: 'column', marginBottom: hint ? 1 : 0});
     const frame = this.box(row, {flexDirection: 'row', height: 1, focusable: true, paddingX: 1});
-    const mark = this.text(frame, '', {});
-    const t = this.text(frame, ' ' + label, {});
+    const mark = this.text(frame, '', {flexShrink: 0});
+    // One line, cut at the edge: a text that wraps in a lower box is scrolled by the wheel in place of the page.
+    const t = this.text(frame, ' ' + label, {wrapMode: 'none', flexShrink: 0});
+    if (detail) this.text(frame, '  ' + detail, {fg: theme.faint, wrapMode: 'none', flexShrink: 1, truncate: true});
     const paint = on => { mark.content = value ? '[✓]' : '[ ]'; mark.fg = value ? theme.ok : theme.dim; frame.backgroundColor = on ? theme.selected : 'transparent'; t.fg = theme.text; };
     const entry = this.register(frame, frame, () => { value = !value; paint(true); this.edit(key, () => onChange?.(value)); }, key);
     entry.paint = paint; paint(false);
