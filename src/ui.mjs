@@ -1,11 +1,12 @@
 // Form controls over @opentui/core that work like a web form: a label above a framed control, a hint or an error below,
 // a focus ring for Tab and Shift+Tab, and the same actions with the mouse. Every control has a `key` that names it for
 // focusKey and setError and stays the same when the page is built again.
-import { BoxRenderable, InputRenderable, InputRenderableEvents, ScrollBoxRenderable, TextAttributes, TextRenderable, TextareaRenderable, decodePasteBytes } from '@opentui/core';
+import { BoxRenderable, InputRenderable, InputRenderableEvents, RGBA, ScrollBoxRenderable, TextAttributes, TextRenderable, TextareaRenderable, decodePasteBytes } from '@opentui/core';
 import { theme } from './theme.mjs';
 
 export { theme };
 const DOTS = 24;
+const DETAIL_LINES = 3;
 const LONGEST = 1_000_000; // OpenTUI cuts an input at 1000 characters by default
 /** Whether this is Ctrl with a letter, in any layout: some terminals name the key by its place (baseCode). */
 export const isCtrl = (key, letter) => key.ctrl && (key.name === letter || key.baseCode === letter.charCodeAt(0));
@@ -250,19 +251,37 @@ export class Ui {
     return true;
   }
 
-  checkbox(parent, {key, label, detail, value, onChange, hint}) {
-    const row = this.box(parent, {flexDirection: 'column', marginBottom: hint ? 1 : 0});
-    const frame = this.box(row, {flexDirection: 'row', height: 1, focusable: true, paddingX: 1});
-    const mark = this.text(frame, '', {flexShrink: 0});
-    // One line, cut at the edge: a text that wraps in a lower box is scrolled by the wheel in place of the page.
-    const t = this.text(frame, ' ' + label, {wrapMode: 'none', flexShrink: 0});
-    if (detail) this.text(frame, '  ' + detail, {fg: theme.faint, wrapMode: 'none', flexShrink: 1});
-    const paint = on => { mark.content = value ? '[✓]' : '[ ]'; mark.fg = value ? theme.ok : theme.dim; frame.backgroundColor = on ? theme.selected : 'transparent'; t.fg = theme.text; };
+  // `tag` ({text, fg}) stands beside the label. `detail` stands below it, at most DETAIL_LINES lines. A disabled one only shows its value.
+  checkbox(parent, {key, label, tag, detail, value, onChange, hint, disabled = false}) {
+    const row = this.box(parent, {flexDirection: 'column', flexShrink: 0, marginBottom: hint ? 1 : 0});
+    const frame = this.box(row, {flexDirection: 'column', flexShrink: 0, focusable: !disabled, paddingX: 1});
+    const line = this.box(frame, {flexDirection: 'row', height: 1, flexShrink: 0});
+    const mark = this.text(line, '', {flexShrink: 0});
+    const t = this.text(line, ' ' + label, {wrapMode: 'none', flexShrink: 0});
+    if (tag) this.text(line, '  ' + tag.text, {fg: tag.fg ?? theme.dim, wrapMode: 'none', flexShrink: 0});
+    if (detail) this.detail(frame, detail);
+    const paint = on => {
+      mark.content = value ? '[✓]' : '[ ]';
+      mark.fg = disabled ? theme.faint : value ? theme.ok : theme.dim;
+      t.fg = disabled ? theme.dim : theme.text;
+      frame.backgroundColor = on ? theme.selected : 'transparent';
+    };
+    if (hint) this.text(row, '    ' + hint, {fg: theme.faint, wrapMode: 'word'});
+    if (disabled) { paint(false); return {frame, set: v => { value = v; paint(false); }}; }
     const entry = this.register(frame, frame, () => { value = !value; paint(true); this.edit(key, () => onChange?.(value)); }, key);
     entry.paint = paint; paint(false);
     frame.onMouseDown = e => { e.preventDefault(); e.stopPropagation(); frame.focus(); entry.activate(); };
-    if (hint) this.text(row, '    ' + hint, {fg: theme.faint, wrapMode: 'word'});
     return {frame, set: v => { value = v; paint(this.focused() === entry); }};
+  }
+
+  // The first lines of a text, with … at the end when there is more. The lines are known only when it is drawn, and a
+  // text itself has no working renderAfter: its box draws the mark.
+  detail(parent, content) {
+    const box = this.box(parent, {marginLeft: 4, paddingRight: 1, flexShrink: 0,
+      renderAfter: buffer => { if (text.virtualLineCount > text.height) buffer.drawText('…', text.x + text.width, text.y + text.height - 1, RGBA.fromHex(theme.dim)); }});
+    const text = this.text(box, content, {fg: theme.dim, wrapMode: 'word', maxHeight: DETAIL_LINES});
+    // A text that is higher than its place would take the wheel from the page.
+    text.handleScroll = () => {};
   }
 
   button(parent, {key, label, kind = 'normal', onPress, width, marginBottom = 0}) {

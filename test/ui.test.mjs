@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { testScreen } from '../src/testing.mjs';
-import { Ui } from '../src/ui.mjs';
+import { Ui, theme } from '../src/ui.mjs';
 
 const sizes = [{width: 120, height: 36}, {width: 70, height: 24}];
 async function screen(t, size, build) {
@@ -120,17 +120,42 @@ test('a checkbox can be set from outside without a change event', async t => {
   assert.equal(changes, 1);
 });
 
-test('a long checkbox is one line that ends with the window, also after the wheel and a resize', async t => {
-  const detail = 'first words of a long description '.repeat(6) + 'END';
-  const s = await screen(t, sizes[1], (ui, p) => { for (let i = 0; i < 60; i++) ui.checkbox(p, {key: `t${i}`, label: `tool_${i}`, detail, value: true}); });
-  const whole = f => { const rows = f.split('\n').filter(l => l.includes('[✓]')); assert.ok(rows.length > 15, f); for (const r of rows) assert.match(r, /\[✓\] tool_\d+ +first words of a long/, f); assert.doesNotMatch(f, /\.\.\.|END/); };
+test('a checkbox has a tag beside its label and its detail below, cut after three lines', async t => {
+  const detail = 'first words of a long description '.repeat(20) + 'END';
+  const s = await screen(t, sizes[1], (ui, p) => { for (let i = 0; i < 40; i++) ui.checkbox(p, {key: `t${i}`, label: `tool_${i}`, tag: {text: 'destructive', fg: theme.err}, detail, value: true}); });
+  const whole = f => {
+    const lines = f.split('\n'), at = lines.flatMap((l, i) => (/\[✓\]/.test(l) ? [i] : []));
+    assert.ok(at.length > 3, f);
+    for (const i of at.slice(0, -1)) {
+      assert.match(lines[i], /\[✓\] tool_\d+  destructive/, f);
+      assert.match(lines[i + 1], / {4}first words/, f);
+      assert.match(lines[i + 3], /…/, f);
+      assert.match(lines[i + 4] ?? '[✓]', /\[✓\]/, f);
+    }
+    assert.doesNotMatch(f, /END/);
+  };
   whole(await s.frame());
+  assert.deepEqual((await s.color('destructive')).slice(0, 3), [0xf8, 0x51, 0x49]);
   whole(await s.wheel('first words', 'down', 7));
-  whole(await s.wheel('tool_', 'down', 7));
   assert.doesNotMatch(await s.frame(), /tool_0 /);
   whole(await s.resize(100, 30));
   whole(await s.resize(60, 24));
   whole(await s.wheel('first words', 'up', 3));
+});
+
+test('a short detail takes the lines that it needs', async t => {
+  const s = await screen(t, sizes[0], (ui, p) => { ui.checkbox(p, {key: 'a', label: 'One', detail: 'short', value: false}); ui.checkbox(p, {key: 'b', label: 'Two', value: false}); });
+  assert.equal((await s.at('Two')).y - (await s.at('One')).y, 2);
+});
+
+test('a disabled checkbox shows its value and takes no focus, click or key', async t => {
+  const changes = [];
+  const s = await screen(t, sizes[0], (ui, p) => { ui.input(p, {key: 'x'}); ui.checkbox(p, {key: 'a', label: 'Fixed', detail: 'why', value: true, disabled: true, onChange: v => changes.push(v)}); ui.button(p, {key: 'c', label: 'C'}); });
+  assert.match(await s.click('Fixed'), /\[✓\] Fixed/);
+  assert.deepEqual(changes, []);
+  s.ui.focusKey('x');
+  await s.key('tab');
+  assert.equal(s.ui.focused().key, 'c');
 });
 
 test('fields stand close in a column and share the width in a row', async t => {

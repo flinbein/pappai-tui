@@ -45,6 +45,7 @@ await screen.closed;
 A page builds its controls with `Ui`. Every control has a `key`, unique on the screen, and gives its value to `onInput` or `onChange`.
 
 - Fields: `input`, `textarea`, `secret`, `dropdown`, `checkbox`. Fields in a `row` share its width and wrap when it is narrow.
+- `checkbox` takes a `tag` (`{text, fg}`) beside its label and a `detail` below it, cut after three lines. `disabled` shows the value and takes no input.
 - `secret` shows dots for what is typed. `set: true` says that a value is stored already. Pasted text loses the spaces and line breaks around it.
 - Layout: `section`, `row`, `callout`, `card`, `text`, `box`, and `button`.
 - `setError(key, message)` shows an error under a field until the field changes. `focusKey(key)` focuses a control and scrolls to it.
