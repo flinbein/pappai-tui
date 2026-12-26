@@ -62,8 +62,9 @@ export class Ui {
   clear(parent) { for (const c of [...parent.getChildren()]) { parent.remove(c); c.destroyRecursively(); } this.ring = this.ring.filter(e => !e.el.isDestroyed); }
 
   // ---- focus ring
-  register(el, frame, activate, key, {note, hint} = {}) {
-    const e = {el, frame, activate, key, note, hint};
+  // `whole` is what must be in view with the focus: the frame with its label and its error.
+  register(el, frame, activate, key, {note, hint, whole = frame ?? el} = {}) {
+    const e = {el, frame, activate, key, note, hint, whole};
     this.ring.splice(this.ring.length - this.tail, 0, e);
     if (note) this.paintNote(e);
     return e;
@@ -101,12 +102,10 @@ export class Ui {
       if (e.paint) e.paint(on);
     }
   }
-  /** Scrolls the page to the focused control, with its error. */
+  /** Scrolls the page to the focused control with its label and error; one that is wholly in view stays where it is. */
   reveal() {
     const f = this.focused();
-    if (f && this.scroll && !this.scroll.isDestroyed && isInside(f.frame ?? f.el, this.scroll)) {
-      this.scroll.scrollChildIntoView(f.frame ?? f.el, {inset: 1});
-    }
+    if (f && this.scroll && !this.scroll.isDestroyed && isInside(f.whole, this.scroll)) this.scroll.scrollChildIntoView(f.whole);
   }
   hoverable(entry) {
     const t = entry.frame;
@@ -122,7 +121,7 @@ export class Ui {
     if (label) this.text(g, label, {fg: theme.dim});
     const slot = this.box(g, {flexDirection: 'column'});
     const note = this.text(g, '', {visible: false, wrapMode: 'word'});
-    return {slot, note, hint};
+    return {slot, note, hint, whole: g};
   }
 
   input(parent, {key, label, value, placeholder, hint, onInput, width, grow, minWidth}) {

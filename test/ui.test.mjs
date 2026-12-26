@@ -173,6 +173,20 @@ test('a click does not scroll the page, also on a control at its edge; Tab does'
   assert.ok(top() > before);
 });
 
+test('the focus scrolls the page only to a control that is not wholly in view', async t => {
+  const s = await screen(t, sizes[1], (ui, p) => { for (let i = 0; i < 60; i++) ui.checkbox(p, {key: `t${i}`, label: `tool_${i} `, value: true}); });
+  s.ui.focusKey('t0'); await s.frame();
+  const seen = [];
+  for (let i = 1; i < 30; i++) { await s.key('tab'); seen.push(s.page.scrollTop); }
+  const height = s.page.viewport.height, still = seen.filter(y => y === 0).length;
+  assert.equal(still, height - 1, `the first and the last line in view need no scroll: ${seen}`);
+  // Back up: the page stays until the top line is passed.
+  const top = s.page.scrollTop, first = top;
+  for (let i = 28; i >= first; i--) { await s.key('tab', {shift: true}); assert.equal(s.page.scrollTop, top, `t${i}`); }
+  await s.key('tab', {shift: true});
+  assert.ok(s.page.scrollTop < top);
+});
+
 test('PgDn and PgUp scroll a page that has nothing to focus', async t => {
   const s = await screen(t, sizes[1], (ui, p) => { ui.input(p, {key: 'x'}); for (let i = 0; i < 60; i++) ui.checkbox(p, {key: `t${i}`, label: `tool_${i} `, value: true, disabled: true}); });
   s.ui.focusKey('x');
