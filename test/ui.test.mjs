@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { testScreen } from '../src/testing.mjs';
+import { Ui } from '../src/ui.mjs';
+
+const sizes = [{width: 120, height: 36}, {width: 70, height: 24}];
+async function screen(t, size, build) {
+  const s = await testScreen(size);
+  t.after(() => s.close());
+  const ui = new Ui(s.renderer), page = ui.scrollbox(s.renderer.root);
+  ui.scroll = page;
+  build(ui, page);
+  await s.frame();
+  return {...s, ui, page};
+}
+
+for (const size of sizes) {
+  const at = `${size.width}×${size.height}`;
+
+  test(`a click on the frame of an input focuses it (${at})`, async t => {
+    let value = '';
+    const s = await screen(t, size, (ui, p) => { ui.input(p, {key: 'a', label: 'First'}); ui.input(p, {key: 'b', label: 'Second', onInput: v => { value = v; }}); });
+    await s.click('Second', 30, 2);
+    assert.equal(s.ui.focused().key, 'b');
+    await s.type('hello');
+    assert.equal(value, 'hello');
+  });
+
+  test(`Tab goes around in both directions (${at})`, async t => {
+    const s = await screen(t, size, (ui, p) => { ui.input(p, {key: 'a'}); ui.checkbox(p, {key: 'b', label: 'B'}); ui.button(p, {key: 'c', label: 'C'}); });
+    const seen = [];
+    for (const [k, m] of [['tab'], ['tab'], ['tab'], ['tab'], ['tab', {shift: true}], ['tab', {shift: true}]]) { await s.key(k, m); seen.push(s.ui.focused().key); }
+    assert.deepEqual(seen, ['a', 'b', 'c', 'a', 'c', 'b']);
+  });
+
+  test(`a dropdown takes the mouse and the keys (${at})`, async t => {
+    const picked = [];
+    const options = ['one', 'two', 'three'].map(v => ({name: `Item ${v}`, value: v}));
+    const s = await screen(t, size, (ui, p) => ui.dropdown(p, {key: 'd', label: 'Pick', value: 'one', options, onChange: v => picked.push(v)}));
+    await s.click('Item one');
+    await s.click('Item three');
+    assert.deepEqual(picked, ['three']);
+    assert.equal(s.ui.focused().key, 'd');
+    assert.match(await s.frame(), /Item three/);
+    await s.key('enter'); await s.key('up'); await s.key('enter');
+    assert.deepEqual(picked, ['three', 'two']);
+    assert.match(await s.key('space'), /Item one/);
+    assert.doesNotMatch(await s.key('escape'), /Item one/);
+    assert.deepEqual(picked, ['three', 'two']);
+    assert.equal(s.ui.focused().key, 'd');
+  });
+
+  test(`a secret is never shown (${at})`, async t => {
+    let value;
+    const s = await screen(t, size, (ui, p) => { ui.secret(p, {key: 's', label: 'Key', set: true, onInput: v => { value = v; }}); ui.input(p, {key: 'x'}); });
+    assert.match(await s.frame(), /•••••• set, type to replace/);
+    await s.click('Key', 10, 2);
+    const frames = [await s.type('abc'), await s.paste('  tok en\n')];
+    assert.equal(value, 'abctok en');
+    for (const f of frames) { assert.doesNotMatch(f, /abc|tok|en\b/); assert.doesNotMatch(f, /type to replace/); }
+    assert.match(frames[1], /•{9}/);
+    await s.key('backspace');
+    assert.equal(value, 'abctok e');
+    await s.type(' z');
+    assert.equal(value, 'abctok e z');
+    await s.key('u', {ctrl: true});
+    assert.equal(value, '');
+    assert.match(await s.frame(), /set, type to replace/);
+    await s.paste('k'.repeat(5000));
+    assert.equal(value.length, 5000);
+    assert.match(await s.frame(), /5000 characters/);
+  });
+
+  test(`an error stands under its field until the field changes (${at})`, async t => {
+    const s = await screen(t, size, (ui, p) => { ui.input(p, {key: 'a', label: 'First', hint: 'Hint A'}); ui.input(p, {key: 'b', label: 'Second'}); ui.dropdown(p, {key: 'c', label: 'Third', options: [], value: null}); });
+    s.ui.setError('a', 'Wrong A'); s.ui.setError('b', 'Wrong B');
+    const f = await s.frame();
+    assert.doesNotMatch(f, /Hint A/);
+    const [a, b, second, third] = await Promise.all(['Wrong A', 'Wrong B', 'Second', 'Third'].map(x => s.at(x)));
+    assert.ok(a.y < second.y && second.y < b.y && b.y < third.y);
+    const [r, g] = await s.color('Wrong A');
+    assert.ok(r > 200 && g < 130);
+    await s.click('First', 5, 2); await s.type('x');
+    assert.match(await s.frame(), /Hint A/);
+    s.ui.setError('b', null);
+    assert.doesNotMatch(await s.frame(), /Wrong/);
+  });
+
+  test(`a field that gets the focus is scrolled into view with its error (${at})`, async t => {
+    const s = await screen(t, size, (ui, p) => { for (let i = 0; i < 40; i++) ui.input(p, {key: `f${i}`, label: `Field ${i}.`}); });
+    assert.doesNotMatch(await s.frame(), /Field 35\./);
+    s.ui.setError('f35', 'Wrong 35');
+    s.ui.focusKey('f35');
+    assert.match(await s.frame(), /Wrong 35/);
+    s.ui.focusKey('f0');
+    assert.match(await s.frame(), /Field 0\./);
+  });
+}
+
+test('errors and the text cursor survive building the page again', async t => {
+  let value = 'abcd', page;
+  const build = (ui, p) => { page = p; ui.input(p, {key: 'a', label: 'First', value, onInput: v => { value = v; }}); };
+  const s = await screen(t, sizes[0], build);
+  s.ui.focusKey('a');
+  await s.key('left'); await s.key('left');
+  s.ui.setError('a', 'Wrong');
+  s.ui.rebuild(() => { s.ui.clear(page); build(s.ui, page); });
+  assert.match(await s.frame(), /Wrong/);
+  await s.type('X');
+  assert.equal(value, 'abXcd');
+});
+
+test('fields stand close in a column and share the width in a row', async t => {
+  const s = await screen(t, sizes[0], (ui, p) => { ui.input(p, {key: 'a', label: 'First'}); const r = ui.row(p); ui.input(r, {key: 'b', label: 'Second'}); ui.input(r, {key: 'c', label: 'Third'}); });
+  const [a, b, c] = await Promise.all(['First', 'Second', 'Third'].map(x => s.at(x)));
+  assert.equal(b.y - a.y, 5);
+  assert.equal(c.y, b.y);
+  assert.ok(c.x > 50);
+});
