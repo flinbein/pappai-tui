@@ -1,0 +1,23 @@
+{
+  "name": "@flinbein/pappai-tui",
+  "version": "0.1.0",
+  "description": "Forms for terminal methods of pappai APPs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/flinbein/pappai-tui.git"
+  },
+  "type": "module",
+  "engines": {"node": ">=26.4.0"},
+  "exports": {
+    "./screen": "./src/screen.mjs",
+    "./ui": "./src/ui.mjs",
+    "./shell": "./src/shell.mjs"
+  },
+  "files": ["src/"],
+  "publishConfig": {"access": "public"},
+  "scripts": {"test": "node --experimental-ffi --no-warnings --test --test-timeout=30000 \"test/*.test.mjs\""},
+  "dependencies": {
+    "@opentui/core": "0.9.19",
+    "web-tree-sitter": "0.25.10"
+  }
+}
