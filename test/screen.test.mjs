@@ -14,10 +14,10 @@ test('a screen needs a terminal', async () => {
   await assert.rejects(openScreen({input: {isTTY: true}, output: {}}), {message: 'Run it in a terminal.'});
 });
 
-test('Node without the flag is explained', () => {
+test('Node without FFI is explained', () => {
   const code = `import(${JSON.stringify(new URL('../src/screen.mjs', import.meta.url).href)}).then(m => m.openScreen()).catch(e => console.log(e.message))`;
   const env = {...process.env}; delete env.NODE_OPTIONS;
-  assert.equal(execFileSync(process.execPath, ['-e', code], {encoding: 'utf8', env}).trim(), 'Run Node 26.4 or newer with --experimental-ffi.');
+  assert.equal(execFileSync(process.execPath, ['--no-experimental-ffi', '-e', code], {encoding: 'utf8', env}).trim(), 'Run Node 26.4 or newer with --experimental-ffi.');
 });
 
 test('a command runs on the plain terminal and the screen comes back, also when it cannot start', async () => {
