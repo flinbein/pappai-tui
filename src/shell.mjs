@@ -31,7 +31,7 @@ export function openShell(renderer, {title, pages, isDirty, onSave, onDiscard, o
     const small = renderer.width < MIN.width || renderer.height < MIN.height;
     const found = ui.rebuild(() => { ui.clear(renderer.root); if (small) buildSmall(); else build(); }, focusKey ?? (ui.focused() ? undefined : lastKey));
     if (!small && !found) (ui.ring.find(e => !/^(nav|shell):/.test(e.key)) ?? ui.ring[0]).el.focus();
-    if (question && !small) openQuestion();
+    if (question && !small) openQuestion(); else if (saving) lock();
   }
 
   function buildSmall() {
@@ -109,7 +109,21 @@ export function openShell(renderer, {title, pages, isDirty, onSave, onDiscard, o
   async function save() {
     if (saving) return;
     saving = true;
-    try { await onSave(); } catch (e) { note(e.message, 'err'); } finally { saving = false; paintStatus(); }
+    lastKey = ui.focused()?.key ?? lastKey;
+    lock();
+    try { await onSave(); } catch (e) { note(e.message, 'err'); } finally {
+      saving = false;
+      ui.closeOverlay();
+      if (!ui.focused()) ui.focusKey(lastKey);
+      paintStatus();
+    }
+  }
+
+  // What is saved must stay what is shown: a layer holds the mouse and the keys back.
+  function lock() {
+    ui.closeOverlay();
+    ui.overlay = {els: ui.modalLayer(), dismiss: () => {}, onKey: () => true};
+    renderer.currentFocusedRenderable?.blur();
   }
 
   /** Asks over the page; Esc or a click outside answers null. One question at a time. */

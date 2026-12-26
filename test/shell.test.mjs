@@ -60,6 +60,28 @@ test('Ctrl+S saves once while a save is running, and tells why it failed', async
   assert.equal(calls, 2);
 });
 
+test('nothing can be edited while a save is running, and the focus comes back', async t => {
+  let release;
+  const w = await world(t, undefined, {onSave: () => new Promise(r => { release = r; })});
+  await w.type('x');
+  await w.key('s', ctrl);
+  await w.resize(118, 36);
+  await w.type('lost'); await w.paste('lost'); await w.click('Second');
+  assert.equal(w.state.name, 'x');
+  assert.match(await w.frame(), /About the first/);
+  release();
+  await w.frame();
+  await w.type('y');
+  assert.equal(w.state.name, 'xy');
+});
+
+test('a question of a save that is called off gives the focus back', async t => {
+  const w = await world(t, undefined, {onSave: async () => { await w.shell.ask('Really?', [{label: 'Yes', value: 1}]); }});
+  await w.type('x'); await w.key('s', ctrl); await w.key('escape');
+  await w.type('y');
+  assert.equal(w.state.name, 'xy');
+});
+
 test('Discard gives the saved text back', async t => {
   const w = await world(t);
   await w.type('abc');

@@ -252,7 +252,7 @@ export class Ui {
     entry.paint = paint; paint(false);
     frame.onMouseDown = e => { e.preventDefault(); e.stopPropagation(); frame.focus(); entry.activate(); };
     if (hint) this.text(row, '    ' + hint, {fg: theme.faint, wrapMode: 'word'});
-    return {frame};
+    return {frame, set: v => { value = v; paint(this.focused() === entry); }};
   }
 
   button(parent, {key, label, kind = 'normal', onPress, width, marginBottom = 0}) {

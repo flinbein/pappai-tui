@@ -110,6 +110,16 @@ test('errors and the text cursor survive building the page again', async t => {
   assert.equal(value, 'abXcd');
 });
 
+test('a checkbox can be set from outside without a change event', async t => {
+  let box, changes = 0;
+  const s = await screen(t, sizes[0], (ui, p) => { box = ui.checkbox(p, {key: 'a', label: 'Box', value: false, onChange: () => changes++}); });
+  box.set(true);
+  assert.match(await s.frame(), /\[✓\] Box/);
+  await s.click('Box');
+  assert.match(await s.frame(), /\[ \] Box/);
+  assert.equal(changes, 1);
+});
+
 test('fields stand close in a column and share the width in a row', async t => {
   const s = await screen(t, sizes[0], (ui, p) => { ui.input(p, {key: 'a', label: 'First'}); const r = ui.row(p); ui.input(r, {key: 'b', label: 'Second'}); ui.input(r, {key: 'c', label: 'Third'}); });
   const [a, b, c] = await Promise.all(['First', 'Second', 'Third'].map(x => s.at(x)));
