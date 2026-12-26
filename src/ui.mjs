@@ -256,7 +256,7 @@ export class Ui {
     const mark = this.text(frame, '', {flexShrink: 0});
     // One line, cut at the edge: a text that wraps in a lower box is scrolled by the wheel in place of the page.
     const t = this.text(frame, ' ' + label, {wrapMode: 'none', flexShrink: 0});
-    if (detail) this.text(frame, '  ' + detail, {fg: theme.faint, wrapMode: 'none', flexShrink: 1, truncate: true});
+    if (detail) this.text(frame, '  ' + detail, {fg: theme.faint, wrapMode: 'none', flexShrink: 1});
     const paint = on => { mark.content = value ? '[✓]' : '[ ]'; mark.fg = value ? theme.ok : theme.dim; frame.backgroundColor = on ? theme.selected : 'transparent'; t.fg = theme.text; };
     const entry = this.register(frame, frame, () => { value = !value; paint(true); this.edit(key, () => onChange?.(value)); }, key);
     entry.paint = paint; paint(false);

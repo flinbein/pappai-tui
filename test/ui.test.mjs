@@ -123,7 +123,7 @@ test('a checkbox can be set from outside without a change event', async t => {
 test('a long checkbox is one line that ends with the window, also after the wheel and a resize', async t => {
   const detail = 'first words of a long description '.repeat(6) + 'END';
   const s = await screen(t, sizes[1], (ui, p) => { for (let i = 0; i < 60; i++) ui.checkbox(p, {key: `t${i}`, label: `tool_${i}`, detail, value: true}); });
-  const whole = f => { const rows = f.split('\n').filter(l => l.includes('[✓]')); assert.ok(rows.length > 15, f); for (const r of rows) assert.match(r, /\[✓\] tool_\d+ +first words of/, f); };
+  const whole = f => { const rows = f.split('\n').filter(l => l.includes('[✓]')); assert.ok(rows.length > 15, f); for (const r of rows) assert.match(r, /\[✓\] tool_\d+ +first words of a long/, f); assert.doesNotMatch(f, /\.\.\.|END/); };
   whole(await s.frame());
   whole(await s.wheel('first words', 'down', 7));
   whole(await s.wheel('tool_', 'down', 7));
