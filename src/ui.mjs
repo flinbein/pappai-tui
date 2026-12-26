@@ -21,8 +21,9 @@ export class Ui {
     this.rows = new WeakSet(); // in a row, fields share the width
     this.scroll = null;      // the page ScrollBox to keep the focus visible
     this.overlay = null;     // {els, anchor, onKey(key), dismiss?()}
+    this.pointed = false;    // the focus comes from the mouse: what is clicked must stay under it
     this.onEdit = null;      // called after every change of a value
-    renderer.on('focused_renderable', () => { this.paintFocus(); this.reveal(); });
+    renderer.on('focused_renderable', () => { this.paintFocus(); if (!this.pointed) this.reveal(); });
     renderer.keyInput.prependListener('keypress', key => { if (!key.defaultPrevented && this.onKey(key)) key.preventDefault(); });
   }
 
@@ -83,6 +84,7 @@ export class Ui {
   }
   focused() { const f = this.r.currentFocusedRenderable; return this.ring.find(e => e.el === f) ?? null; }
   focusKey(key) { const e = this.ring.find(e => e.key === key); if (e) { e.el.focus(); return true; } return false; }
+  point(el) { this.pointed = true; try { el.focus(); } finally { this.pointed = false; } }
   move(step) {
     if (!this.ring.length) return;
     const cur = this.focused(), i = cur ? this.ring.indexOf(cur) : -1;
@@ -132,7 +134,7 @@ export class Ui {
     el.on(InputRenderableEvents.INPUT, v => this.edit(key, () => onInput?.(v)));
     const entry = this.register(el, frame, null, key, group);
     this.hoverable(entry);
-    frame.onMouseDown = e => { e.preventDefault(); el.focus(); };
+    frame.onMouseDown = e => { e.preventDefault(); this.point(el); };
     return {el, frame};
   }
 
@@ -147,7 +149,7 @@ export class Ui {
     ready = true;
     const entry = this.register(el, frame, null, key, group);
     this.hoverable(entry);
-    frame.onMouseDown = e => { e.preventDefault(); el.focus(); };
+    frame.onMouseDown = e => { e.preventDefault(); this.point(el); };
     return {el, frame};
   }
 
@@ -176,7 +178,7 @@ export class Ui {
     frame.onPaste = e => { e.preventDefault(); const text = decodePasteBytes(e.bytes).replace(/\r\n?/g, '\n').trim(); if (text) change(value + text); };
     entry.paint(false);
     this.hoverable(entry);
-    frame.onMouseDown = e => { e.preventDefault(); frame.focus(); };
+    frame.onMouseDown = e => { e.preventDefault(); this.point(frame); };
     return {frame};
   }
 
@@ -191,7 +193,7 @@ export class Ui {
     paintValue(value);
     const entry = this.register(frame, frame, () => this.openList(frame, options, value, v => { value = v; paintValue(v); this.edit(key, () => onChange?.(v)); }), key, group);
     this.hoverable(entry);
-    frame.onMouseDown = e => { e.preventDefault(); e.stopPropagation(); frame.focus(); entry.activate(); };
+    frame.onMouseDown = e => { e.preventDefault(); e.stopPropagation(); this.point(frame); entry.activate(); };
     return {frame};
   }
 
@@ -272,7 +274,7 @@ export class Ui {
     if (disabled) { paint(false); return {frame, set: v => { value = v; paint(false); }}; }
     const entry = this.register(frame, frame, () => { value = !value; paint(true); this.edit(key, () => onChange?.(value)); }, key);
     entry.paint = paint; paint(false);
-    frame.onMouseDown = e => { e.preventDefault(); e.stopPropagation(); frame.focus(); entry.activate(); };
+    frame.onMouseDown = e => { e.preventDefault(); e.stopPropagation(); this.point(frame); entry.activate(); };
     return {frame, set: v => { value = v; paint(this.focused() === entry); }};
   }
 
@@ -294,7 +296,7 @@ export class Ui {
     const entry = this.register(frame, frame, onPress, key);
     entry.paint = on => { frame.backgroundColor = on ? colors[1] : colors[0]; };
     this.hoverable(entry);
-    frame.onMouseDown = e => { e.preventDefault(); e.stopPropagation(); frame.focus(); onPress?.(); };
+    frame.onMouseDown = e => { e.preventDefault(); e.stopPropagation(); this.point(frame); onPress?.(); };
     return {frame};
   }
 
@@ -309,7 +311,7 @@ export class Ui {
     const entry = this.register(frame, frame, onPress, key);
     entry.paint = on => { frame.borderColor = on ? theme.focus : selected ? theme.accent : entry.hover ? theme.borderHover : theme.border; };
     this.hoverable(entry);
-    frame.onMouseDown = e => { e.preventDefault(); e.stopPropagation(); frame.focus(); onPress?.(); };
+    frame.onMouseDown = e => { e.preventDefault(); e.stopPropagation(); this.point(frame); onPress?.(); };
     return {frame};
   }
 

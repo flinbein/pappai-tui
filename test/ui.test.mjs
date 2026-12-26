@@ -158,6 +158,21 @@ test('a disabled checkbox shows its value and takes no focus, click or key', asy
   assert.equal(s.ui.focused().key, 'c');
 });
 
+test('a click does not scroll the page, also on a control at its edge; Tab does', async t => {
+  const s = await screen(t, sizes[1], (ui, p) => { for (let i = 0; i < 30; i++) ui.checkbox(p, {key: `t${i}`, label: `tool_${i} `, detail: 'many words '.repeat(40), value: true}); });
+  const top = () => s.page.scrollTop;
+  await s.wheel('tool_1 ', 'down', 2);
+  for (const nth of [0, 5]) {
+    const before = top();
+    await s.click(nth ? 'tool_6 ' : 'many words');
+    assert.equal(top(), before);
+  }
+  assert.equal(s.ui.focused().key, 't6');
+  const before = top();
+  await s.key('tab');
+  assert.ok(top() > before);
+});
+
 test('PgDn and PgUp scroll a page that has nothing to focus', async t => {
   const s = await screen(t, sizes[1], (ui, p) => { ui.input(p, {key: 'x'}); for (let i = 0; i < 60; i++) ui.checkbox(p, {key: `t${i}`, label: `tool_${i} `, value: true, disabled: true}); });
   s.ui.focusKey('x');
