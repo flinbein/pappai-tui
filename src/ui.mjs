@@ -11,6 +11,7 @@ const LONGEST = 1_000_000; // OpenTUI cuts an input at 1000 characters by defaul
 /** Whether this is Ctrl with a letter, in any layout: some terminals name the key by its place (baseCode). */
 export const isCtrl = (key, letter) => key.ctrl && (key.name === letter || key.baseCode === letter.charCodeAt(0));
 const CONTROL = /[\0-\x1f\x7f]/;
+const oneLine = text => String(text).replace(/[\0-\x1f\x7f-\x9f]+/g, ' ');
 
 export class Ui {
   constructor(renderer) {
@@ -80,7 +81,7 @@ export class Ui {
   paintNote(e) {
     const error = this.errors.get(e.key), text = error ?? e.hint;
     e.note.content = text ?? '';
-    e.note.fg = error ? theme.err : theme.faint;
+    e.note.fg = error ? theme.err : e.hintColor ?? theme.faint;
     e.note.visible = !!text;
   }
   focused() { const f = this.r.currentFocusedRenderable; return this.ring.find(e => e.el === f) ?? null; }
@@ -134,6 +135,43 @@ export class Ui {
     const entry = this.register(el, frame, null, key, group);
     this.hoverable(entry);
     frame.onMouseDown = e => { e.preventDefault(); this.point(el); };
+    return {el, frame};
+  }
+
+  /**
+   * An input with a button "…" that opens a tree to choose from: a node by its ID, a folder by its path. What is typed,
+   * pasted or dropped works as well. `describe(value)` gives {text, kind?: 'warn' | 'err'} for the line below, null for the hint.
+   * `browse()` gives the options of openTree, or null when there is nothing to show; without it there is no button.
+   */
+  lookup(parent, {key, label, value = '', placeholder, hint, onInput, describe = () => null, browse, width, grow, minWidth = 24}) {
+    const group = this.group(parent, {label, hint, width, grow, minWidth});
+    const line = this.box(group.slot, {flexDirection: 'row', columnGap: 1});
+    const frame = this.box(line, {border: true, borderStyle: 'rounded', borderColor: theme.border, height: 3, paddingX: 1, backgroundColor: theme.panel, flexGrow: 1, flexShrink: 1});
+    const el = new InputRenderable(this.r, {maxLength: LONGEST, value, placeholder, flexGrow: 1, backgroundColor: theme.panel, focusedBackgroundColor: theme.panel,
+      textColor: theme.text, focusedTextColor: theme.text, placeholderColor: theme.faint, cursorColor: theme.accent});
+    frame.add(el);
+    const entry = this.register(el, frame, null, key, group);
+    const tell = () => {
+      const found = value ? describe(value) : null;
+      entry.hint = found ? found.text : hint;
+      entry.hintColor = {warn: theme.warn, err: theme.err}[found?.kind];
+      this.paintNote(entry);
+    };
+    // A value that is set by the program comes through the event as well.
+    const change = v => { v = v.trim(); if (v === value) return; value = v; this.edit(key, () => onInput?.(v)); tell(); };
+    el.on(InputRenderableEvents.INPUT, change);
+    this.hoverable(entry);
+    frame.onMouseDown = e => { e.preventDefault(); this.point(el); };
+    let opening = false;
+    if (browse) this.button(line, {key: `${key}:browse`, label: '…', onPress: async () => {
+      if (opening) return;
+      opening = true;
+      try {
+        const tree = await browse();
+        if (tree && !el.isDestroyed && !this.overlay) this.openTree({title: label ?? 'Choose', ...tree, value, anchor: el, pick: id => { el.value = id; change(id); }});
+      } finally { opening = false; }
+    }});
+    tell();
     return {el, frame};
   }
 
@@ -235,6 +273,98 @@ export class Ui {
       paint(); return true;
     }};
     this.r.currentFocusedRenderable?.blur();
+  }
+
+  /**
+   * A tree over the page, with a search. Its nodes are {id, name, type?, note?, children?, lazy?}; `allow(node)` says which may be
+   * chosen, the others are dim and only open. A lazy node asks `load(node)` for its children when it is opened; the search finds
+   * only what has been loaded. `icons` are by type.
+   */
+  openTree({title, roots, allow = () => true, load, value, pick, anchor, icons = {}}) {
+    this.closeOverlay();
+    const r = this.r, w = Math.min(76, r.width - 4), h = Math.min(26, r.height - 2), els = this.modalLayer(true);
+    const panel = this.box(r.root, {position: 'absolute', left: Math.floor((r.width - w) / 2), top: Math.floor((r.height - h) / 2), width: w, height: h, zIndex: 100,
+      border: true, borderStyle: 'rounded', borderColor: theme.focus, backgroundColor: theme.panel2, title: ` ${title} `, titleColor: theme.text, flexDirection: 'column', paddingX: 1});
+    els.push(panel);
+    const searchFrame = this.box(panel, {border: true, borderStyle: 'rounded', borderColor: theme.border, height: 3, paddingX: 1, flexShrink: 0, flexDirection: 'row'});
+    this.text(searchFrame, '⌕ ', {fg: theme.dim});
+    const search = new InputRenderable(r, {placeholder: 'Type to filter', flexGrow: 1, backgroundColor: theme.panel2, focusedBackgroundColor: theme.panel2,
+      textColor: theme.text, focusedTextColor: theme.text, placeholderColor: theme.faint, cursorColor: theme.accent});
+    searchFrame.add(search);
+    const list = this.scrollbox(panel, {contentOptions: {flexDirection: 'column'}});
+    const foot = this.text(panel, '', {fg: theme.dim, wrapMode: 'none'});
+    this.text(panel, '↑↓ move · → ← open/close · Enter choose · Esc cancel', {fg: theme.faint, wrapMode: 'none'});
+
+    const parents = new Map(), loading = new Set(), failed = new Map(), expanded = new Set();
+    const learn = (nodes, parent) => { for (const n of nodes) { parents.set(n, parent); if (n.children) learn(n.children, n); } };
+    learn(roots, null);
+    const opens = n => !!(n.children?.length || n.lazy && !n.children), byId = id => [...parents.keys()].find(n => n.id === id);
+    for (const n of roots) if (n.children) expanded.add(n);
+    for (let p = parents.get(byId(value)); p; p = parents.get(p)) expanded.add(p);
+    let filter = '', shown = [], index = 0;
+    const matches = n => `${n.name}\n${n.id}\n${n.note ?? ''}`.toLowerCase().includes(filter), keep = n => matches(n) || (n.children ?? []).some(keep);
+    const pathOf = n => { const path = []; for (let c = n; c; c = parents.get(c)) path.unshift(oneLine(c.name)); return path.join(' / '); };
+
+    const paint = (scroll = true) => {
+      shown.forEach(({row}, i) => { row.backgroundColor = i === index ? theme.accentBg : 'transparent'; });
+      const n = shown[index]?.node;
+      foot.content = !n ? 'Nothing matches' : loading.has(n) ? 'Reading…' : failed.get(n) ?? pathOf(n) + (allow(n) ? '' : '  (cannot be chosen)');
+      foot.fg = failed.has(n) ? theme.err : theme.dim;
+      if (scroll && shown[index]) list.scrollChildIntoView(shown[index].row);
+    };
+    const build = node => {
+      for (const c of [...list.getChildren()]) { list.remove(c); c.destroyRecursively(); }
+      shown = [];
+      const add = (nodes, depth) => { for (const n of nodes) {
+        if (filter && !keep(n)) continue;
+        const open = filter ? !!n.children?.length : expanded.has(n), at = shown.length, ok = allow(n);
+        const row = this.box(list, {flexDirection: 'row', flexShrink: 0, paddingRight: 1});
+        this.text(row, `${'  '.repeat(depth)}${opens(n) ? (open ? '▾' : '▸') : ' '} ${icons[n.type] ? icons[n.type] + ' ' : ''}`, {fg: theme.dim, wrapMode: 'none'});
+        this.text(row, oneLine(n.name), {fg: ok ? theme.text : theme.dim, wrapMode: 'none'});
+        if (n.note) this.text(row, '  ' + oneLine(n.note), {fg: theme.faint, wrapMode: 'none', flexShrink: 1});
+        row.onMouseDown = e => { e.preventDefault(); e.stopPropagation(); index = at; if (opens(n) && (!ok || e.x - row.x <= depth * 2 + 1)) toggle(n); else choose(); };
+        row.onMouseOver = () => { index = at; paint(false); };
+        shown.push({node: n, row});
+        if (open && n.children) add(n.children, depth + 1);
+      } };
+      add(roots, 0);
+      index = Math.max(0, shown.findIndex(x => x.node === node));
+      if (filter && shown[index] && !matches(shown[index].node)) index = Math.max(0, shown.findIndex(x => matches(x.node) && allow(x.node)));
+      paint();
+    };
+    const toggle = async n => {
+      if (loading.has(n)) return;
+      if (expanded.delete(n)) { build(n); return; }
+      failed.delete(n);
+      if (n.lazy && !n.children) {
+        loading.add(n);
+        paint();
+        try { n.children = await load(n); learn(n.children, n); } catch (e) { failed.set(n, oneLine(e.message)); }
+        loading.delete(n);
+        if (panel.isDestroyed) return;
+      }
+      if (!failed.has(n)) expanded.add(n);
+      // The selection may have moved meanwhile.
+      build(shown[index]?.node);
+    };
+    const choose = () => { const n = shown[index]?.node; if (!n) return; if (allow(n)) { this.closeOverlay(anchor); pick(n.id, n); } else if (opens(n)) void toggle(n); };
+    search.on(InputRenderableEvents.INPUT, v => { filter = v.trim().toLowerCase(); build(shown[index]?.node); });
+    build(byId(value));
+    this.overlay = {els, anchor, onKey: key => {
+      const n = shown.length, node = shown[index]?.node, step = {up: -1, down: 1}[key.name], page = {pageup: -10, pagedown: 10}[key.name];
+      if (step) { if (n) index = (index + step + n) % n; paint(); }
+      else if (page) { index = Math.max(0, Math.min(n - 1, index + page)); paint(); }
+      // With a search the arrows move the text cursor in it.
+      else if (key.name === 'right' && !filter) { if (node && opens(node) && !expanded.has(node)) void toggle(node); }
+      else if (key.name === 'left' && !filter) {
+        if (node && expanded.has(node)) void toggle(node); else { const at = shown.findIndex(x => x.node === parents.get(node)); if (at >= 0) { index = at; paint(); } }
+      }
+      else if (key.name === 'return') choose();
+      else if (key.name === 'escape') this.closeOverlay(anchor);
+      else if (key.name !== 'tab') return false;
+      return true;
+    }};
+    search.focus();
   }
 
   // A full-screen layer under a popup: a click outside closes it.

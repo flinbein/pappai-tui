@@ -229,3 +229,59 @@ test('controls that come later go before the last ones of the screen', async t =
   s.ui.clear(late);
   assert.deepEqual(s.ui.ring.map(e => e.key), ['a', 'end']);
 });
+
+const NODES = [{id: '~', name: 'Workspace', type: 'team', children: [{id: 'T', name: 'Tools', type: 'team', children: [{id: 'GH', name: 'github', type: 'app', note: 'issues'}, {id: 'WEB', name: 'web', type: 'app'}]}, {id: 'U', name: 'ann', type: 'user'}]}];
+const apps = n => n.type === 'app';
+
+for (const size of sizes) test(`a node is typed or chosen in a tree (${size.width}×${size.height})`, async t => {
+  const values = [];
+  const s = await screen(t, size, (ui, p) => ui.lookup(p, {key: 'n', label: 'APP', hint: 'Its ID', onInput: v => values.push(v), browse: async () => ({title: 'Choose an APP', roots: NODES, allow: apps}),
+    describe: v => ({GH: {text: 'github'}, U: {text: 'ann is a user', kind: 'warn'}})[v] ?? {text: 'Unknown', kind: 'err'}}));
+  assert.match(await s.frame(), /Its ID/);
+  s.ui.focusKey('n');
+  assert.match(await s.type('U'), /ann is a user/);
+  await s.key('tab');
+  await s.key('enter');
+  let f = await s.frame();
+  assert.match(f, /Choose an APP/); assert.match(f, /▸ Tools/);
+  // Enter on what may not be chosen opens it.
+  await s.key('up');
+  f = await s.key('enter');
+  assert.match(f, /github {2}issues/);
+  await s.key('down'); await s.key('enter');
+  assert.deepEqual([values, s.ui.focused().key], [['U', 'GH'], 'n']);
+  assert.doesNotMatch(await s.frame(), /Choose an APP/);
+  // It opens on what is chosen; the search finds by name, ID and note.
+  await s.key('tab'); await s.key('enter');
+  assert.match(await s.frame(), /Workspace \/ Tools \/ github/);
+  f = await s.type('web');
+  assert.match(f, /web/); assert.doesNotMatch(f, /github {2}issues/);
+  await s.key('enter');
+  assert.equal(values.at(-1), 'WEB');
+  await s.key('tab'); await s.key('enter'); await s.key('escape');
+  assert.deepEqual([values.length, s.ui.overlay, s.ui.focused().key], [3, null, 'n']);
+});
+
+test('a folder is read when it is opened, and one that cannot be read says why', async t => {
+  const values = [], asked = [], folder = path => ({id: path, name: path.split('/').at(-1) || '/', lazy: true});
+  const load = async n => { asked.push(n.id); if (n.id === '/w/closed') throw new Error('No access'); return n.id === '/w' ? [folder('/w/closed'), folder('/w/open')] : []; };
+  const s = await screen(t, sizes[0], (ui, p) => ui.lookup(p, {key: 'f', label: 'Folder', onInput: v => values.push(v), browse: () => ({roots: [folder('/w')], load})}));
+  await s.click('…');
+  assert.deepEqual(asked, []);
+  await s.key('right'); await s.key('down');
+  assert.match(await s.key('right'), /No access/);
+  await s.key('down'); await s.key('right');
+  assert.doesNotMatch(await s.frame(), /▸ open/);
+  await s.click('open', 1);
+  assert.deepEqual([asked, values], [['/w', '/w/closed', '/w/open'], ['/w/open']]);
+});
+
+test('a tree that comes after its page was left does not open', async t => {
+  const gate = Promise.withResolvers();
+  const s = await screen(t, sizes[0], (ui, p) => ui.lookup(p, {key: 'f', label: 'Folder', browse: () => gate.promise}));
+  await s.click('…');
+  s.ui.clear(s.page);
+  gate.resolve({roots: NODES});
+  await s.frame();
+  assert.equal(s.ui.overlay, null);
+});

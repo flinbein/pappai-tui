@@ -241,3 +241,26 @@ test('an answer that comes after the end of the form changes nothing', async () 
   shell.refresh(); shell.go('a'); shell.note('late');
   void shell.ask('Sure?', [{label: 'Yes', value: true}]);
 });
+
+test('a page that saves nothing has no Save, but the changes of the others are seen and Ctrl+S works', async t => {
+  let saved = 0, dirty = true;
+  const pages = [{id: 'list', title: 'List', saves: false, render: (ui, p) => ui.input(p, {key: 'find'})}, {id: 'set', title: 'Settings', render: (ui, p) => ui.input(p, {key: 'x'})}];
+  const w = await world(t, undefined, {pages, isDirty: () => dirty, onSave: async () => { saved++; dirty = false; }});
+  let f = await w.frame();
+  assert.match(f, /● unsaved/); assert.doesNotMatch(f, /Discard|Ctrl\+S/);
+  await w.key('s', ctrl);
+  assert.equal(saved, 1);
+  f = await w.click('Settings');
+  assert.match(f, /Discard/);
+});
+
+test('the form starts on the page that is asked for, and a hidden one is left', async t => {
+  let hidden = false;
+  const pages = ['a', 'b', 'c'].map(id => ({id, title: `Page ${id}`, ...(id === 'b' ? {hidden: () => hidden} : {}), render: (ui, p) => ui.input(p, {key: id})}));
+  const w = await world(t, undefined, {pages, start: 'b'});
+  assert.equal(w.shell.page, 'b');
+  hidden = true;
+  w.shell.refresh();
+  const f = await w.frame();
+  assert.deepEqual([w.shell.page, w.shell.ui.focused().key, f.includes('Page b')], ['a', 'a', false]);
+});

@@ -47,12 +47,16 @@ A page builds its controls with `Ui`. Every control has a `key`, unique on the s
 - Fields: `input`, `textarea`, `secret`, `dropdown`, `checkbox`. Fields in a `row` share its width and wrap when it is narrow.
 - `checkbox` takes a `tag` (`{text, fg}`) beside its label and a `detail` below it, cut after three lines. `disabled` shows the value and takes no input.
 - `secret` shows dots for what is typed. `set: true` says that a value is stored already. Pasted text loses the spaces and line breaks around it.
+- `lookup` is an input with a button `…` that opens a tree: a node by its ID, a folder by its path. `describe(value)` gives the line below it, `browse()` the options of `openTree`, or `null` when there is nothing to show.
+- `openTree({title, roots, allow, load, value, pick, anchor, icons})` shows a tree with a search over the page. A node is `{id, name, type?, note?, children?, lazy?}`. Nodes that `allow(node)` refuses are dim and only open. A `lazy` node asks `load(node)` for its children when it is opened, and the search finds only what is loaded.
 - Layout: `section`, `row`, `callout`, `card`, `text`, `box`, and `button`.
 - `setError(key, message)` shows an error under a field until the field changes. `focusKey(key)` focuses a control and scrolls to it.
 
 ## `shell`
 
-`openShell(renderer, {title, pages, isDirty, onSave, onDiscard, onExit})` draws the header, the navigation, the page and the footer. The screen is built again when the page or the window size changes, so keep what was typed in your own state and pass it back as `value`. Without `onSave` the form has nothing to save: no Save, no Discard, and Ctrl+C quits at once.
+`openShell(renderer, {title, pages, isDirty, onSave, onDiscard, onExit, start?})` draws the header, the navigation, the page and the footer. The screen is built again when the page or the window size changes, so keep what was typed in your own state and pass it back as `value`. Without `onSave` the form has nothing to save: no Save, no Discard, and Ctrl+C quits at once.
+
+The form opens on the page `start`, or on the first one. A page with `saves: false` has no Save and no Discard: it changes nothing that Save stores. A page is left out of the navigation while its `hidden()` is true; call `refresh()` when that changes. `badge()` marks a page with `'warn'` or `'err'`.
 
 It returns `ui`, `page` (the id of the open page), `go(pageId, key?)`, `refresh(key?)`, `note(text, kind?)`, `busy(text, promise)` and `ask(text, [{label, value, kind?}])`, which resolves to the chosen value, or `null` after Esc.
 

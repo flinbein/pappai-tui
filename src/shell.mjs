@@ -15,13 +15,15 @@ const colors = {ok: theme.ok, warn: theme.warn, err: theme.err, info: theme.dim}
  * @property {string} [hint]
  * @property {(ui: Ui, parent: any, size: {wide: boolean}) => void} render fills the scrolling page
  * @property {() => 'warn' | 'err' | null | undefined} [badge] a mark next to the title in the navigation
+ * @property {() => boolean} [hidden] whether it is left out of the navigation now
+ * @property {boolean} [saves] false: the page changes nothing that Save stores, so it has no buttons for it
  *
  * @param {import('@opentui/core').CliRenderer} renderer
- * @param {{title: string[], pages: Page[], isDirty?: () => boolean, onSave?: () => Promise<void>, onDiscard?: () => void, onExit: () => void}} app without onSave there is nothing to save or discard
+ * @param {{title: string[], pages: Page[], isDirty?: () => boolean, onSave?: () => Promise<void>, onDiscard?: () => void, onExit: () => void, start?: string}} app start: the ID of the first page; without onSave there is nothing to save or discard
  */
-export function openShell(renderer, {title, pages, isDirty = () => false, onSave, onDiscard, onExit}) {
+export function openShell(renderer, {title, pages, isDirty = () => false, onSave, onDiscard, onExit, start}) {
   const ui = new Ui(renderer);
-  let page = pages[0], message = {text: '', kind: 'ok'}, quitting = false, saving = false, question = null, lastKey;
+  let page = pages.find(p => p.id === start) ?? pages[0], message = {text: '', kind: 'ok'}, quitting = false, saving = false, question = null, lastKey;
   let paintStatus = () => {}, paintMessage = () => {};
   // An answer may come after the end of the form: there is nothing left to draw on.
   renderer.on('destroy', () => { paintStatus = paintMessage = () => {}; });
@@ -31,6 +33,7 @@ export function openShell(renderer, {title, pages, isDirty = () => false, onSave
 
   function render(focusKey) {
     if (renderer.isDestroyed) return;
+    if (page.hidden?.()) { page = pages.find(p => !p.hidden?.()); focusKey = ''; }
     // The small window has no controls: remember where the focus was.
     const anchor = ui.overlay?.anchor;
     lastKey = focusKey ?? ui.focused()?.key ?? (anchor && ui.ring.find(e => e.el === anchor)?.key) ?? lastKey;
@@ -47,7 +50,7 @@ export function openShell(renderer, {title, pages, isDirty = () => false, onSave
   }
 
   function build() {
-    const wide = renderer.width >= WIDE;
+    const wide = renderer.width >= WIDE, saves = onSave && page.saves !== false;
     const root = ui.box(renderer.root, {width: '100%', height: '100%', flexDirection: 'column', backgroundColor: theme.bg});
 
     const header = ui.box(root, {height: 1, flexDirection: 'row', paddingX: 1, backgroundColor: theme.panel2, flexShrink: 0});
@@ -60,7 +63,7 @@ export function openShell(renderer, {title, pages, isDirty = () => false, onSave
     const body = ui.box(root, {flexDirection: wide ? 'row' : 'column', flexGrow: 1, flexShrink: 1, minHeight: 0});
     const nav = wide ? ui.box(body, {width: 26, flexDirection: 'column', padding: 1, backgroundColor: theme.panel, flexShrink: 0})
       : ui.box(body, {height: 1, flexDirection: 'row', paddingX: 1, backgroundColor: theme.panel, flexShrink: 0});
-    for (const p of pages) navItem(nav, p, wide);
+    for (const p of pages) if (!p.hidden?.()) navItem(nav, p, wide);
 
     const main = ui.box(body, {flexDirection: 'column', flexGrow: 1, flexShrink: 1, minHeight: 0, paddingX: 1, paddingTop: 1});
     const heading = ui.box(main, {flexDirection: 'row', flexShrink: 0, marginBottom: 1});
@@ -72,7 +75,7 @@ export function openShell(renderer, {title, pages, isDirty = () => false, onSave
     const footer = ui.box(root, {height: 3, flexDirection: 'row', paddingX: 1, backgroundColor: theme.panel2, flexShrink: 0, alignItems: 'center', columnGap: 1});
     const help = ui.box(footer, {flexDirection: 'column', flexGrow: 1, flexShrink: 1, flexBasis: 0, maxHeight: 3, overflow: 'hidden'});
     const line = ui.text(help, '', {wrapMode: 'word'});
-    const keys = ui.text(help, (wide ? ['Tab move', 'PgUp/PgDn scroll', 'Enter open', 'Space toggle', onSave && 'Ctrl+S save', 'Ctrl+C quit'] : ['Tab move', onSave ? 'Ctrl+S save' : 'Ctrl+C quit']).filter(Boolean).join(' · '), {fg: theme.faint, wrapMode: 'none'});
+    const keys = ui.text(help, (wide ? ['Tab move', 'PgUp/PgDn scroll', 'Enter open', 'Space toggle', saves && 'Ctrl+S save', 'Ctrl+C quit'] : ['Tab move', saves ? 'Ctrl+S save' : 'Ctrl+C quit']).filter(Boolean).join(' · '), {fg: theme.faint, wrapMode: 'none'});
     paintMessage = () => {
       line.content = message.text;
       line.fg = colors[message.kind];
@@ -82,7 +85,7 @@ export function openShell(renderer, {title, pages, isDirty = () => false, onSave
     };
     paintMessage();
     ui.tail = 0;
-    if (!onSave) return;
+    if (!saves) return;
     ui.button(footer, {key: 'shell:discard', label: 'Discard', onPress: () => { onDiscard(); ui.errors.clear(); note('Changes discarded.', 'warn'); render(); }});
     ui.button(footer, {key: 'shell:save', label: 'Save  ^S', kind: 'primary', onPress: save});
     ui.tail = 2;
