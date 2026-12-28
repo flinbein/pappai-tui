@@ -17,9 +17,9 @@ const colors = {ok: theme.ok, warn: theme.warn, err: theme.err, info: theme.dim}
  * @property {() => 'warn' | 'err' | null | undefined} [badge] a mark next to the title in the navigation
  *
  * @param {import('@opentui/core').CliRenderer} renderer
- * @param {{title: string[], pages: Page[], isDirty: () => boolean, onSave: () => Promise<void>, onDiscard: () => void, onExit: () => void}} app
+ * @param {{title: string[], pages: Page[], isDirty?: () => boolean, onSave?: () => Promise<void>, onDiscard?: () => void, onExit: () => void}} app without onSave there is nothing to save or discard
  */
-export function openShell(renderer, {title, pages, isDirty, onSave, onDiscard, onExit}) {
+export function openShell(renderer, {title, pages, isDirty = () => false, onSave, onDiscard, onExit}) {
   const ui = new Ui(renderer);
   let page = pages[0], message = {text: '', kind: 'ok'}, quitting = false, saving = false, question = null, lastKey;
   let paintStatus = () => {}, paintMessage = () => {};
@@ -51,7 +51,7 @@ export function openShell(renderer, {title, pages, isDirty, onSave, onDiscard, o
     ui.text(header, title[0], {attributes: TextAttributes.BOLD});
     ui.text(header, title.slice(1).map(t => '  ›  ' + t).join(''), {fg: theme.dim, flexGrow: 1});
     const status = ui.text(header, '');
-    paintStatus = () => { const d = isDirty(); status.content = d ? '● unsaved' : '✓ saved'; status.fg = d ? theme.warn : theme.ok; };
+    paintStatus = !onSave ? () => {} : () => { const d = isDirty(); status.content = d ? '● unsaved' : '✓ saved'; status.fg = d ? theme.warn : theme.ok; };
     paintStatus();
 
     const body = ui.box(root, {flexDirection: wide ? 'row' : 'column', flexGrow: 1, flexShrink: 1, minHeight: 0});
@@ -69,7 +69,7 @@ export function openShell(renderer, {title, pages, isDirty, onSave, onDiscard, o
     const footer = ui.box(root, {height: 3, flexDirection: 'row', paddingX: 1, backgroundColor: theme.panel2, flexShrink: 0, alignItems: 'center', columnGap: 1});
     const help = ui.box(footer, {flexDirection: 'column', flexGrow: 1, flexShrink: 1, flexBasis: 0, maxHeight: 3, overflow: 'hidden'});
     const line = ui.text(help, '', {wrapMode: 'word'});
-    const keys = ui.text(help, wide ? 'Tab move · PgUp/PgDn scroll · Enter open · Space toggle · Ctrl+S save · Ctrl+C quit' : 'Tab move · Ctrl+S save', {fg: theme.faint, wrapMode: 'none'});
+    const keys = ui.text(help, (wide ? ['Tab move', 'PgUp/PgDn scroll', 'Enter open', 'Space toggle', onSave && 'Ctrl+S save', 'Ctrl+C quit'] : ['Tab move', onSave ? 'Ctrl+S save' : 'Ctrl+C quit']).filter(Boolean).join(' · '), {fg: theme.faint, wrapMode: 'none'});
     paintMessage = () => {
       line.content = message.text;
       line.fg = colors[message.kind];
@@ -78,6 +78,8 @@ export function openShell(renderer, {title, pages, isDirty, onSave, onDiscard, o
       keys.visible = message.text.length < renderer.width - 28;
     };
     paintMessage();
+    ui.tail = 0;
+    if (!onSave) return;
     ui.button(footer, {key: 'shell:discard', label: 'Discard', onPress: () => { onDiscard(); ui.errors.clear(); note('Changes discarded.', 'warn'); render(); }});
     ui.button(footer, {key: 'shell:save', label: 'Save  ^S', kind: 'primary', onPress: save});
     ui.tail = 2;
@@ -112,7 +114,7 @@ export function openShell(renderer, {title, pages, isDirty, onSave, onDiscard, o
   }
 
   async function save() {
-    if (saving) return;
+    if (saving || !onSave) return;
     saving = true;
     lastKey = ui.focused()?.key ?? lastKey;
     lock();

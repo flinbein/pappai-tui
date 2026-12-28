@@ -38,7 +38,7 @@ await screen.closed;
 
 ## `screen`
 
-`openScreen()` returns `{renderer, closed, close(), runOutside(command, args, {env?})}`. `runOutside` puts the form away, runs a command on the plain terminal and brings the form back; it returns the exit code, 127 when the command cannot start. Print text for the plain terminal, such as a long address to copy, from such a command: the screen takes over what its own process prints.
+`openScreen()` returns `{renderer, closed, close(), runOutside(command, args, {env?, signal?})}`. `runOutside` puts the form away, runs a command on the plain terminal and brings the form back; it returns the exit code, 127 when the command cannot start. `signal` interrupts the command as Ctrl+C does. Print text for the plain terminal, such as a long address to copy, from such a command: the screen takes over what its own process prints.
 
 ## `ui`
 
@@ -52,7 +52,7 @@ A page builds its controls with `Ui`. Every control has a `key`, unique on the s
 
 ## `shell`
 
-`openShell(renderer, {title, pages, isDirty, onSave, onDiscard, onExit})` draws the header, the navigation, the page and the footer. The screen is built again when the page or the window size changes, so keep what was typed in your own state and pass it back as `value`.
+`openShell(renderer, {title, pages, isDirty, onSave, onDiscard, onExit})` draws the header, the navigation, the page and the footer. The screen is built again when the page or the window size changes, so keep what was typed in your own state and pass it back as `value`. Without `onSave` the form has nothing to save: no Save, no Discard, and Ctrl+C quits at once.
 
 It returns `ui`, `page` (the id of the open page), `go(pageId, key?)`, `refresh(key?)`, `note(text, kind?)`, `busy(text, promise)` and `ask(text, [{label, value, kind?}])`, which resolves to the chosen value, or `null` after Esc.
 

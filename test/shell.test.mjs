@@ -219,3 +219,15 @@ test('a resize with an open list keeps the focus on its field', async t => {
   await w.resize(80, 30);
   assert.equal(w.shell.ui.focused().key, 'd');
 });
+
+test('a form with nothing to save has no Save, no Discard and no state, and quits at once', async t => {
+  const w = await world(t, undefined, {isDirty: undefined, onSave: undefined, onDiscard: undefined}), f = await w.frame();
+  for (const text of ['Save', 'Discard', 'saved', 'Ctrl+S']) assert.ok(!f.includes(text), text);
+  assert.match(f, /Ctrl\+C quit/);
+  await w.key('s', ctrl);
+  assert.deepEqual(w.log, []);
+  await w.type('typed');
+  await w.key('c', ctrl);
+  assert.deepEqual(w.log, ['exit']);
+  assert.match(await w.resize(70, 24), /Ctrl\+C quit/);
+});

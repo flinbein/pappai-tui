@@ -11,17 +11,22 @@ export function libc() {
 
 /**
  * Runs a command on the plain terminal while the screen is away. Returns its exit code, 127 when it cannot start.
+ * `signal` interrupts it as Ctrl+C does.
  * Text for the plain terminal must come from such a command: the screen takes over what this process prints.
  */
-export async function runOutside(renderer, command, args = [], {env = process.env} = {}) {
+export async function runOutside(renderer, command, args = [], {env = process.env, signal} = {}) {
+  if (signal?.aborted) return 130;
   await renderer.suspend();
+  let stop;
   try {
     return await new Promise(resolve => {
       const child = spawn(command, args, {stdio: 'inherit', env});
+      signal?.addEventListener('abort', stop = () => child.kill('SIGINT'), {once: true});
+      if (signal?.aborted) stop();
       child.on('error', () => resolve(127));
       child.on('close', code => resolve(code ?? 1));
     });
-  } finally { await renderer.resume(); }
+  } finally { signal?.removeEventListener('abort', stop); await renderer.resume(); }
 }
 
 /**
@@ -29,7 +34,7 @@ export async function runOutside(renderer, command, args = [], {env = process.en
  * @property {import('@opentui/core').CliRenderer} renderer
  * @property {Promise<void>} closed settles when the terminal is restored
  * @property {() => void} close
- * @property {(command: string, args?: string[], options?: {env?: NodeJS.ProcessEnv}) => Promise<number>} runOutside
+ * @property {(command: string, args?: string[], options?: {env?: NodeJS.ProcessEnv, signal?: AbortSignal}) => Promise<number>} runOutside
  */
 
 /** Ctrl+C is a key here, for the application to handle. @returns {Promise<Screen>} */

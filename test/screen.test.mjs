@@ -33,3 +33,16 @@ test('a command runs on the plain terminal and the screen comes back, also when 
     await renderOnce();
   } finally { renderer.destroy(); }
 });
+
+test('a command that runs too long for its caller is interrupted', async () => {
+  const {renderer} = await createTestRenderer({width: 40, height: 10});
+  try {
+    await renderer.setupTerminal();
+    const abort = new AbortController(), run = signal => runOutside(renderer, process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], {signal});
+    setTimeout(() => abort.abort(), 300);
+    const start = Date.now();
+    assert.notEqual(await run(abort.signal), 0);
+    assert.equal(await run(abort.signal), 130);
+    assert.ok(Date.now() - start < 5000);
+  } finally { renderer.destroy(); }
+});
