@@ -23,11 +23,14 @@ export function openShell(renderer, {title, pages, isDirty = () => false, onSave
   const ui = new Ui(renderer);
   let page = pages[0], message = {text: '', kind: 'ok'}, quitting = false, saving = false, question = null, lastKey;
   let paintStatus = () => {}, paintMessage = () => {};
+  // An answer may come after the end of the form: there is nothing left to draw on.
+  renderer.on('destroy', () => { paintStatus = paintMessage = () => {}; });
   ui.onEdit = () => { stay(); paintStatus(); };
   // Anything that is done after the first Ctrl+C calls the quitting off.
   const stay = () => { if (quitting) note(''); };
 
   function render(focusKey) {
+    if (renderer.isDestroyed) return;
     // The small window has no controls: remember where the focus was.
     const anchor = ui.overlay?.anchor;
     lastKey = focusKey ?? ui.focused()?.key ?? (anchor && ui.ring.find(e => e.el === anchor)?.key) ?? lastKey;
@@ -120,8 +123,8 @@ export function openShell(renderer, {title, pages, isDirty = () => false, onSave
     lock();
     try { await onSave(); } catch (e) { note(e.message, 'err'); } finally {
       saving = false;
-      ui.closeOverlay();
-      if (!ui.focused()) ui.focusKey(lastKey);
+      if (!renderer.isDestroyed) ui.closeOverlay();
+      if (!renderer.isDestroyed && !ui.focused()) ui.focusKey(lastKey);
       paintStatus();
     }
   }
@@ -137,7 +140,7 @@ export function openShell(renderer, {title, pages, isDirty = () => false, onSave
   function ask(text, options) {
     return new Promise(resolve => {
       question = {text, options, index: 0, resolve};
-      if (renderer.width >= MIN.width && renderer.height >= MIN.height) openQuestion();
+      if (!renderer.isDestroyed && renderer.width >= MIN.width && renderer.height >= MIN.height) openQuestion();
     });
   }
 

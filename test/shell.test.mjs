@@ -231,3 +231,13 @@ test('a form with nothing to save has no Save, no Discard and no state, and quit
   assert.deepEqual(w.log, ['exit']);
   assert.match(await w.resize(70, 24), /Ctrl\+C quit/);
 });
+
+test('an answer that comes after the end of the form changes nothing', async () => {
+  const s = await testScreen();
+  const shell = openShell(s.renderer, {title: ['X'], pages: [{id: 'a', title: 'A', render: (ui, page) => ui.button(page, {key: 'b', label: 'B', onPress: () => {}})}], onExit: () => {}});
+  const late = shell.busy('Working…', new Promise(resolve => setTimeout(resolve, 20, 'done')));
+  await s.close();
+  assert.equal(await late, 'done');
+  shell.refresh(); shell.go('a'); shell.note('late');
+  void shell.ask('Sure?', [{label: 'Yes', value: true}]);
+});
