@@ -168,7 +168,7 @@ export class Ui {
       opening = true;
       try {
         const tree = await browse();
-        if (tree && !el.isDestroyed && !this.overlay) this.openTree({title: label ?? 'Choose', ...tree, value, anchor: el, pick: id => { el.value = id; change(id); }});
+        if (tree && !el.isDestroyed && !this.overlay) this.openTree({title: label ?? 'Choose', value, ...tree, anchor: el, pick: id => { el.value = id; change(id); }});
       } finally { opening = false; }
     }});
     tell();
@@ -278,9 +278,9 @@ export class Ui {
   /**
    * A tree over the page, with a search. Its nodes are {id, name, type?, note?, children?, lazy?}; `allow(node)` says which may be
    * chosen, the others are dim and only open. A lazy node asks `load(node)` for its children when it is opened; the search finds
-   * only what has been loaded. `icons` are by type.
+   * only what has been loaded. `icons` are by type; `where(node)` is the line below the tree, by default the names on the way.
    */
-  openTree({title, roots, allow = () => true, load, value, pick, anchor, icons = {}}) {
+  openTree({title, roots, allow = () => true, load, value, pick, anchor, icons = {}, where}) {
     this.closeOverlay();
     const r = this.r, w = Math.min(76, r.width - 4), h = Math.min(26, r.height - 2), els = this.modalLayer(true);
     const panel = this.box(r.root, {position: 'absolute', left: Math.floor((r.width - w) / 2), top: Math.floor((r.height - h) / 2), width: w, height: h, zIndex: 100,
@@ -300,7 +300,7 @@ export class Ui {
     learn(roots, null);
     const opens = n => !!(n.children?.length || n.lazy && !n.children), byId = id => [...parents.keys()].find(n => n.id === id);
     for (const n of roots) if (n.children) expanded.add(n);
-    for (let p = parents.get(byId(value)); p; p = parents.get(p)) expanded.add(p);
+    for (let p = byId(value); p; p = parents.get(p)) if (p.children) expanded.add(p);
     let filter = '', shown = [], index = 0;
     const matches = n => `${n.name}\n${n.id}\n${n.note ?? ''}`.toLowerCase().includes(filter), keep = n => matches(n) || (n.children ?? []).some(keep);
     const pathOf = n => { const path = []; for (let c = n; c; c = parents.get(c)) path.unshift(oneLine(c.name)); return path.join(' / '); };
@@ -308,7 +308,7 @@ export class Ui {
     const paint = (scroll = true) => {
       shown.forEach(({row}, i) => { row.backgroundColor = i === index ? theme.accentBg : 'transparent'; });
       const n = shown[index]?.node;
-      foot.content = !n ? 'Nothing matches' : loading.has(n) ? 'Reading…' : failed.get(n) ?? pathOf(n) + (allow(n) ? '' : '  (cannot be chosen)');
+      foot.content = !n ? 'Nothing matches' : loading.has(n) ? 'Reading…' : failed.get(n) ?? (where ? oneLine(where(n)) : pathOf(n)) + (allow(n) ? '' : '  (cannot be chosen)');
       foot.fg = failed.has(n) ? theme.err : theme.dim;
       if (scroll && shown[index]) list.scrollChildIntoView(shown[index].row);
     };

@@ -47,8 +47,8 @@ A page builds its controls with `Ui`. Every control has a `key`, unique on the s
 - Fields: `input`, `textarea`, `secret`, `dropdown`, `checkbox`. Fields in a `row` share its width and wrap when it is narrow.
 - `checkbox` takes a `tag` (`{text, fg}`) beside its label and a `detail` below it, cut after three lines. `disabled` shows the value and takes no input.
 - `secret` shows dots for what is typed. `set: true` says that a value is stored already. Pasted text loses the spaces and line breaks around it.
-- `lookup` is an input with a button `…` that opens a tree: a node by its ID, a folder by its path. `describe(value)` gives the line below it, `browse()` the options of `openTree`, or `null` when there is nothing to show.
-- `openTree({title, roots, allow, load, value, pick, anchor, icons})` shows a tree with a search over the page. A node is `{id, name, type?, note?, children?, lazy?}`. Nodes that `allow(node)` refuses are dim and only open. A `lazy` node asks `load(node)` for its children when it is opened, and the search finds only what is loaded.
+- `lookup` is an input with a button `…` that opens a tree: a node by its ID, a folder by its path. `describe(value)` gives the line below it, `browse()` the options of `openTree` (its `value` says where to begin, by default what is in the field), or `null` when there is nothing to show.
+- `openTree({title, roots, allow, load, value, pick, anchor, icons, where})` shows a tree with a search over the page. A node is `{id, name, type?, note?, children?, lazy?}`. Nodes that `allow(node)` refuses are dim and only open. A `lazy` node asks `load(node)` for its children when it is opened, and the search finds only what is loaded.
 - Layout: `section`, `row`, `callout`, `card`, `text`, `box`, and `button`.
 - `setError(key, message)` shows an error under a field until the field changes. `focusKey(key)` focuses a control and scrolls to it.
 
